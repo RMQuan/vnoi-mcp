@@ -102,6 +102,13 @@ class LoginPage:
                 self.end_headers()
                 self.wfile.write(text.encode())
 
+            def _finish(self, title: str) -> None:
+                try:
+                    self._send(200, _page(title, "<p>Bạn có thể đóng tab này.</p>"))
+                except OSError:               # người dùng đóng tab trước khi nhận xong: việc vẫn tính là đã xong
+                    pass
+                page._done.set()
+
             def do_GET(self):
                 if self._expected():
                     self._send(200, _form(window))
@@ -115,8 +122,7 @@ class LoginPage:
                     return
                 data = parse_qs(self.rfile.read(int(length)).decode("utf-8", "replace"))
                 if window and "window" in data:
-                    self._send(200, _page("Đang mở cửa sổ đăng nhập…", "<p>Bạn có thể đóng tab này.</p>"))
-                    page._done.set()
+                    self._finish("Đang mở cửa sổ đăng nhập…")
                     return
                 try:
                     user = sign_in(data.get("sessionid", [""])[0])
@@ -126,8 +132,7 @@ class LoginPage:
                     self._send(200, _form(window, "Không kết nối được tới VNOI, hãy thử lại"))
                 else:
                     page.user = user
-                    self._send(200, _page(f"Đã đăng nhập: {escape(user)}", "<p>Bạn có thể đóng tab này.</p>"))
-                    page._done.set()
+                    self._finish(f"Đã đăng nhập: {escape(user)}")
 
             def log_message(self, *args):
                 pass

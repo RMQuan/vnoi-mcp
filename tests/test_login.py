@@ -14,6 +14,7 @@ import requests
 
 import server
 import vnoi_login
+import vnoi_login_page
 import vnoi_session
 from vnoi_session import VnoiError, forget_session, make_session, save_session, session_cookie
 
@@ -138,6 +139,20 @@ def test_other_default_browsers_get_a_page_for_pasting(page):
     assert session_cookie() == "real" and not launches()                   # không tự mở trình duyệt khác
     with pytest.raises(OSError):
         send(url)                                                          # xong việc thì trang không còn chạy
+
+
+def test_closing_the_tab_right_after_sending_still_counts(page, monkeypatch):
+    url, _ = page()
+    real_page = vnoi_login_page._page
+
+    def tab_closed(title, body):
+        if title.startswith("Đã đăng nhập"):
+            raise BrokenPipeError
+        return real_page(title, body)
+    monkeypatch.setattr(vnoi_login_page, "_page", tab_closed)
+    with pytest.raises((OSError, http.client.HTTPException)):
+        send(url, {"sessionid": "real"})
+    assert vnoi_login.login(wait=20) == "Đã đăng nhập VNOI với tài khoản me"
 
 
 def test_page_opens_without_a_name_lookup(page, monkeypatch):
