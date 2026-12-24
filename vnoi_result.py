@@ -119,7 +119,10 @@ def parse_submission(html: str) -> dict:
     link = soup.find("a", href=re.compile(r"^/problem/[^/]+"))
     title = box.find("h3").get_text(strip=True) if box.find("h3") else ""
     text = box.get_text(" ", strip=True)
-    score = re.search(r"Final (?:pretest )?score:\s*([\d.,]+/[\d.,]+)", text)
+    # Chỉ tin các nhãn <b> của chính trang. Output của bài nộp cũng nằm trong vùng này và có thể in ra y hệt nhãn đó.
+    labels = {b.get_text(" ", strip=True): b for b in box.find_all("b") if not b.find_parent(["pre", "table"])}
+    final = labels.get("Final score:") or labels.get("Final pretest score:")
+    score = re.match(r"\s*([\d.,]+/[\d.,]+)", str(final.next_sibling or "")) if final else None
     result = {
         "problem": link["href"].split("/")[2] if link else None,
         "submitted": info[0] if info else None,
@@ -143,7 +146,7 @@ def parse_submission(html: str) -> dict:
         result["message"] = box.find("pre").get_text() if box.find("pre") else ""
     elif "internal error" in title.lower():
         result["verdict"], result["message"] = "IE", text
-    elif "Submission aborted!" in text:
+    elif "Submission aborted!" in labels:
         result["verdict"] = "AB"
     elif known:
         result["verdict"] = max(known, key=SEVERITY.index)

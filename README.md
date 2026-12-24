@@ -94,7 +94,8 @@ These work without logging in, as long as the page is public.
 |---|---|
 | `vnoi_search_problems` | Finds problems by name or code |
 | `vnoi_list_problems` | Lists the problems of a contest with their limits and points |
-| `vnoi_get_problem` | Returns the full statement as Markdown: limits, I/O files, formulas, samples, image links |
+| `vnoi_get_problem` | Returns the full statement as Markdown: limits, I/O files, formulas, samples, image links. For PDF statements it returns the limits and the link |
+| `vnoi_get_samples` | Returns the samples exactly as written, or saves them as `.in` and `.out` files so your code can be tested before submitting |
 | `vnoi_get_editorial` | Returns the editorial |
 | `vnoi_problem_submissions` | Lists everyone's submissions to a problem, filtered by verdict or language |
 
@@ -165,7 +166,7 @@ problem = "abc"
 "slow.py"    = {expect = ["TLE", "MLE"], language = "pypy3"}
 ```
 
-Then ask your assistant to verify it. `vnoi_verify_solutions` submits each solution, reports every mismatch, and compares them side by side:
+Then ask your assistant to verify it. `vnoi_preview_solutions` first shows the account, the languages and how many real submissions it will take. `vnoi_verify_solutions` then submits each solution, reports every mismatch, and compares them side by side:
 
 ```
 | Submission | Loại | Verdict | B1 | B2 | Test sai | Chậm nhất |
@@ -176,16 +177,24 @@ Then ask your assistant to verify it. `vnoi_verify_solutions` submits each solut
 
 ⚠ Lời giải sai 103 (greedy.cpp) vẫn AC: cần thêm test để loại nó.
 • Lời giải đúng chậm nhất dùng 0.412s / 2s (21% time limit).
+
+| Test | 102 (brute.cpp) | 103 (greedy.cpp) |
+|---|---|---|
+| B1: 1-10 | AC | AC |
+| B2: 1 | AC | AC |
+| B2: 2-10 | TLE | AC |
 ```
 
-Here the greedy solution is wrong but still gets AC, so the tests need another case.
+Here the greedy solution is wrong but still gets AC, so the tests need another case. The last table shows which tests reject which wrong solution.
 
 - **Every solution is a real submission.** They are sent one at a time, because VNOJ limits how many can wait in the queue.
-- **It can be interrupted.** Progress is saved in a `.state.json` file next to the `.toml`, so calling it again continues without submitting twice.
+- **It can be interrupted.** Progress is saved in a `.state.json` file next to the `.toml`, so calling it again continues without submitting twice. Two runs of the same file can't overlap.
+- **A partial expectation is fine.** With only `{B1 = "AC"}`, the solution is checked but counted as neither correct nor wrong.
 - **After changing the tests**, run it with `rerun` to submit everything again.
 
 | Tool | What it does |
 |---|---|
+| `vnoi_preview_solutions` | Shows what the check would do, without submitting |
 | `vnoi_verify_solutions` | Runs the check described above |
 | `vnoi_compare_submissions` | Compares submissions that already exist, by ID |
 | `vnoi_rejudge_submission` | Rejudges one submission (needs rejudge permission) |
@@ -229,6 +238,7 @@ Put these in `.env` for a local clone, or in the `env` block of your client's co
 
 - **Your login stays on your computer.** The login window uses a temporary browser profile that is deleted afterwards, so your other tabs and accounts are not touched. The page for pasting a cookie is served by your own computer, at a random address that stops working once you are done. Only the VNOI cookie is kept, in `~/.config/vnoi-mcp/session.json`, readable only by your user account. It is never shown to the assistant.
 - **No accidental double submissions.** If the connection drops while submitting, the tool looks for your code in your history instead of sending it again. If it can't tell, it says so.
+- **Your cookie only goes to `https://oj.vnoi.info`.** Redirects to any other address are not followed, and error messages never include it.
 - **Only source files can be submitted**, so a stray path can't upload your `.env` or SSH keys.
 - **Actions are confirmed.** Joining, leaving and aborting are checked against the page afterwards.
 - **Content from VNOI is treated as data.** The assistant is told not to follow instructions hidden in a statement.
@@ -244,6 +254,9 @@ Put these in `.env` for a local clone, or in the `env` block of your client's co
 | `Không thấy danh sách bài của contest` | The contest hasn't started, or you haven't joined it |
 | `ĐÃ CHẶN, chưa nộp` | You are competing in a running contest, see [Contest rules](#contest-rules) |
 | `VẪN ĐANG CHẤM` | Still judging. Ask for the result again later; don't resubmit |
+| `Một lượt kiểm tra khác của manifest này đang chạy` | The previous check is still submitting. Wait a minute, then call it again |
+| `chưa nộp lại để tránh trùng` | A reply from VNOI was lost. Call the check again after the number of seconds it gives |
+| `Cookie VNOI_SESSION có ký tự lạ` | The cookie was copied wrongly. Copy it again, or remove `VNOI_SESSION` and log in |
 | `KHÔNG RÕ bài đã được nộp hay chưa` | The connection dropped. Check your submissions before trying again |
 | `VNOI từ chối bài nộp (HTTP 403)` | The language isn't allowed for this problem, or Cloudflare blocked the request |
 | `cần mã truy cập hoặc đồng ý điều khoản` | Join that contest in your browser instead |
@@ -252,6 +265,7 @@ Put these in `.env` for a local clone, or in the `env` block of your client's co
 
 - VNOI has no public API for this, so the tool reads its web pages. A redesign can break it; please [open an issue](https://github.com/RMQuan/vnoi-mcp/issues) if that happens.
 - It can only see and do what your account can.
+- It doesn't read the text inside PDF statements. It gives the link, which many assistants can open themselves.
 - It uses one account at a time.
 - Logging in, submission lists, results and source code have been checked on the live site. Submitting, contests and the setter tools are tested against pages rebuilt from [VNOJ's source code](https://github.com/VNOI-Admin/OJ), and have had little live use so far.
 

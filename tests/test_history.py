@@ -98,9 +98,10 @@ def test_vietnamese_source():
 
 
 def test_lost_submission_with_vietnamese_comment_is_found(fake):
-    row = '<div class="submission-row" id="777"><span data-iso="2026-12-24T17:30:16+00:00"></span></div>'
+    row = ('<select id="language"><option value="CPP17">C++17</option></select>'
+           '<div class="submission-row" id="777"><span data-iso="2026-12-24T17:30:16+00:00"></span></div>')
     s = RawSession(VIETNAMESE, fake({**USER, "/problem/abc/submissions/me/": row}))
-    assert find_lost_submission(s, "abc", VIETNAMESE, since=0) == "777"
+    assert find_lost_submission(s, "abc", VIETNAMESE, "C++17", since=0) == "777"
 
 
 def test_source_errors(fake):

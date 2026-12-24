@@ -6,18 +6,21 @@ import requests
 import server
 from pages import case, contest_page, graded, submit_form
 from vnoi_session import VnoiError
-from vnoi_submit import read_source, submit_problem
+from vnoi_submit import UncertainSubmission, find_lost_submission, read_source, submit_problem
 
 FORM = "/problem/abc/submit"
 OK = (302, {"Location": "/submission/123"}, "")
 CODE = "int main(){}\n"
 
 
-def history(minutes_ago=0, sid="777"):
-    when = (datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)).isoformat()
+FILTER = '<select id="language"><option value="CPP17">C++17</option><option value="CPP20">C++20</option></select>'
+
+
+def history(seconds_ago=0, sid="777"):
+    when = (datetime.now(timezone.utc) - timedelta(seconds=seconds_ago)).isoformat()
     return {
         "/user": '<a href="/submissions/user/me/">View</a>',
-        "/problem/abc/submissions/me/": f'<div class="submission-row" id="{sid}"><span data-iso="{when}"></span></div>',
+        "/problem/abc/submissions/me/": f'{FILTER}<div class="submission-row" id="{sid}"><span data-iso="{when}"></span></div>',
         f"/src/{sid}/raw": CODE.replace("\n", "\r\n"),
     }
 
@@ -62,16 +65,18 @@ LOST = [requests.ReadTimeout("x"), (502, {}, "bad gateway"), (302, {"Location": 
 def test_lost_response_recovers_id_from_history(fake, reply):
     s = fake({FORM: submit_form(), **history()}, reply)
     assert submit_problem(s, "abc", CODE) == "777" and len(s.posts) == 1
+    assert s.params[-2] == {"language": "CPP17"}           # chỉ tìm trong các bài cùng ngôn ngữ
 
 
 @pytest.mark.parametrize("routes, code", [
-    (history(minutes_ago=30), CODE),          # bài cũ, không phải lần nộp này
+    (history(seconds_ago=1800), CODE),        # bài cũ, không phải lần nộp này
+    (history(seconds_ago=70), CODE),          # cùng code nhưng nộp trước đó một phút
     (history(), "code khác"),                 # vừa nộp nhưng là code khác
     ({"/user": requests.ConnectionError("x")}, CODE),
 ])
 def test_lost_response_is_reported_as_unknown(fake, routes, code):
     s = fake({FORM: submit_form(), **routes}, requests.ConnectionError("x"))
-    with pytest.raises(VnoiError, match="KHÔNG RÕ.*ĐỪNG nộp lại"):
+    with pytest.raises(UncertainSubmission, match="KHÔNG RÕ.*ĐỪNG nộp lại"):
         submit_problem(s, "abc", code)
     assert len(s.posts) == 1                  # không bao giờ tự nộp lại
 
@@ -125,3 +130,21 @@ def test_submit_tool_end_to_end(fake, monkeypatch, tmp_path):
     s.routes["/submission/123"] = (500, "<h1>lỗi</h1>")
     out = server.vnoi_submit("abc", code=CODE)
     assert "KHÔNG nộp lại" in out and "ID 123" in out
+
+
+def test_lost_submission_is_dated_by_vnoi_clock(fake):
+    s = fake({FORM: submit_form(), **history(seconds_ago=600)}, requests.ReadTimeout("x"))
+    s.clock_skew = -600.0                     # đồng hồ máy này chạy nhanh 10 phút so với VNOI
+    assert submit_problem(s, "abc", CODE) == "777"
+
+
+def test_lost_submission_skips_ids_of_other_files(fake):
+    assert find_lost_submission(fake(history()), "abc", CODE, "C++17", 0) == "777"
+    assert find_lost_submission(fake(history()), "abc", CODE, "C++17", 0, skip={"777"}) is None
+
+
+def test_history_that_cannot_be_read_to_the_end_is_not_a_no(fake):
+    routes = history()
+    routes["/problem/abc/submissions/me/"] += '<ul class="pagination"><li><a href="2">»</a></li></ul>'
+    with pytest.raises(VnoiError, match="quá nhiều bài nộp"):
+        find_lost_submission(fake(routes), "abc", "code khác", "C++17", 0)

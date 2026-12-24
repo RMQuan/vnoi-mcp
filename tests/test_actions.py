@@ -207,3 +207,33 @@ def test_download_failure_leaves_nothing_behind(tmp_path, session, message):
 def test_download_bad_arguments(tmp_path, code, folder):
     with pytest.raises(VnoiError):
         download_package(None, code, folder or str(tmp_path))
+
+
+def test_leaving_is_not_assumed_when_the_session_expires(fake):
+    logged_out = contest_page("Contest is over.", login=False)
+    s = fake({"/user": VIRTUAL, "/contest/cup": [VIRTUAL, VIRTUAL, logged_out]}, (403, {}, ""))
+    with pytest.raises(VnoiError, match="KHÔNG RÕ đã rời"):
+        leave_contest(s)
+
+
+@pytest.mark.parametrize("hard_links", [True, False])
+def test_download_never_touches_other_files(tmp_path, monkeypatch, hard_links):
+    if not hard_links:                        # ổ exFAT, ổ mạng
+        def no_links(*args):
+            raise OSError("không hỗ trợ")
+        monkeypatch.setattr("os.link", no_links)
+    (tmp_path / "abc_package.zip.part").write_text("cua toi")
+    download_package(Download(package("a")), "abc", str(tmp_path))
+    assert (tmp_path / "abc_package.zip.part").read_text() == "cua toi" and len(list(tmp_path.iterdir())) == 2
+
+    target = tmp_path / "abc_package.zip"
+    target.unlink()
+    slow = Download(package("a"))
+
+    def chunks(size):
+        target.write_text("cua toi")          # file đích xuất hiện trong lúc đang tải
+        yield package("a")
+    slow.reply.iter_content = chunks
+    with pytest.raises(VnoiError, match="không ghi đè"):
+        download_package(slow, "abc", str(tmp_path))
+    assert target.read_text() == "cua toi" and len(list(tmp_path.iterdir())) == 2

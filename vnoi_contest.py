@@ -119,6 +119,9 @@ def leave_contest(s: requests.Session) -> str:
     if form is None:
         raise VnoiError(f"Không thấy nút rời contest {key}")
     post_action(s, f"{url}/leave", form, url)
-    if current_contest(_page(s, key)) == key:
+    after = _page(s, key)
+    if logged_out(after):                     # trang công khai không hiện contest đang ở trong, đừng tưởng là đã rời
+        raise VnoiError(f"KHÔNG RÕ đã rời contest {key} chưa, vì phiên đăng nhập vừa hết hạn. {LOGIN_ERROR}")
+    if current_contest(after) == key:
         raise VnoiError(f"Chưa rời được contest {key}, hãy thử trên trình duyệt: {url}")
     return f"Đã rời contest {key}"

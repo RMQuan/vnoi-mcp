@@ -53,5 +53,34 @@ def test_server_exposes_tools_and_prompts():
     assert tools == {"vnoi_login", "vnoi_check_login", "vnoi_search_problems", "vnoi_list_problems", "vnoi_get_problem", "vnoi_submit",
                      "vnoi_get_result", "vnoi_my_submissions", "vnoi_compare_submissions", "vnoi_get_source",
                      "vnoi_abort_submission", "vnoi_join_contest", "vnoi_leave_contest", "vnoi_problem_submissions",
-                     "vnoi_get_editorial", "vnoi_verify_solutions", "vnoi_rejudge_submission", "vnoi_download_package"}
+                     "vnoi_get_editorial", "vnoi_get_samples", "vnoi_preview_solutions", "vnoi_verify_solutions", "vnoi_rejudge_submission", "vnoi_download_package"}
     assert {p.name for p in asyncio.run(server.mcp.list_prompts())} == {"giai_bai", "kiem_tra_de"}
+
+
+def test_skipped_tests_are_not_counted_as_passed(fake, html):
+    stopped = graded(case(1), case(2, "WA"), case(3, "SC"), case(4, "SC"))
+    out = run(fake, html, {"1": stopped}, [], ["1"])
+    assert "| 1/4 (2 chưa chạy) |" in out and "đúng một test" not in out
+    assert "dừng ở test 2, 2 test sau đó không được chạy" in out
+
+
+def test_table_of_tests(fake, html):
+    a = graded(batch(1, "1/1", case(1), case(2)), batch(2, "0/1", case(1), case(2, "WA"), case(3, "WA"), case(4, "SC")))
+    b = graded(batch(1, "1/1", case(1), case(2)), batch(2, "0/1", case(1, "TLE"), case(2, "WA"), case(3, "WA"), case(4)))
+    ce = page("<h3>Compilation Error</h3><pre>x</pre>")
+    out = run(fake, html, {"1": a, "2": b, "3": ce}, [], ["1", "2", "3"])
+    assert out.split("· = chưa chạy vì đã sai trước đó):\n\n")[1].splitlines() == [
+        "| Test | 1 | 2 |", "|---|---|---|", "| B1: 1-2 | AC | AC |", "| B2: 1 | AC | TLE |", "| B2: 2-3 | WA | WA |",
+        "| B2: 4 | · | AC |"]
+
+
+def test_no_table_for_different_test_sets(fake, html):
+    out = run(fake, html, {"1": graded(case(1)), "2": graded(case(1), case(2))}, [], ["1", "2"])
+    assert "những bộ test khác nhau" in out and "| Test |" not in out
+    assert "| Test |" not in run(fake, html, {"1": STD}, ["1"], [])
+
+
+def test_long_table_is_cut(fake, html):
+    zigzag = graded(*[case(i, "WA" if i % 2 else "AC") for i in range(1, 101)])
+    out = run(fake, html, {"1": zigzag}, [], ["1"])
+    assert "(còn 60 dòng nữa" in out and len(out.splitlines()) < 60

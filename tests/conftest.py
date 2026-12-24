@@ -22,7 +22,7 @@ class FakeSession:
 
     def __init__(self, routes=None, post=None):
         self.routes, self.post_reply = routes or {}, post
-        self.posts, self.gets, self.params = [], [], []
+        self.posts, self.gets, self.params, self.clock_skew = [], [], [], 0.0
 
     def get(self, url, **kwargs):
         path = url.removeprefix(BASE_URL)
