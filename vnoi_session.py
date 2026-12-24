@@ -63,11 +63,11 @@ def forget_session() -> bool:
 
 
 def session_cookie() -> str:
-    """Cookie đang dùng: ưu tiên lần đăng nhập bằng vnoi_login, trừ khi VNOI_SESSION được đổi sau đó"""
+    """Cookie đang dùng: ưu tiên lần đăng nhập bằng vnoi_login, trừ khi sau đó VNOI_SESSION được đổi sang cookie khác"""
     configured = setting("VNOI_SESSION")
     try:
         saved = json.loads(SESSION_FILE.read_text(encoding="utf-8"))
-        if saved["replaces"] == _fingerprint(configured):
+        if not configured or saved["replaces"] == _fingerprint(configured):
             return saved["session"]
     except (OSError, ValueError, KeyError, TypeError):
         pass

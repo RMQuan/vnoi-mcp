@@ -293,6 +293,13 @@ def test_login_replaces_an_old_configured_cookie_until_it_changes(monkeypatch):
     assert session_cookie() == "tu-doi"       # người dùng tự đổi cấu hình sau đó: nghe theo họ
 
 
+def test_login_survives_removing_the_old_configured_cookie(monkeypatch):
+    monkeypatch.setenv("VNOI_SESSION", "het-han")
+    save_session("moi")
+    monkeypatch.delenv("VNOI_SESSION")
+    assert session_cookie() == "moi"
+
+
 def test_damaged_file_is_ignored():
     vnoi_session.SESSION_FILE.parent.mkdir(parents=True)
     vnoi_session.SESSION_FILE.write_text("[1]")
