@@ -16,7 +16,8 @@ import requests
 import vnoi_session
 from vnoi_session import VnoiError
 
-MAX_BODY = 4096
+MAX_BODY = 4096                               # dài hơn thì chắc chắn không phải sessionid
+MAX_READ = 1 << 20
 HEADERS = {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store",
@@ -70,6 +71,8 @@ Nếu sau này bạn đăng xuất VNOI ở trình duyệt này thì vnoi-mcp c�
 
 
 class LocalServer(ThreadingHTTPServer):
+    request_queue_size = 128                  # mặc định là 5, trình duyệt mở nhiều kết nối cùng lúc có thể bị từ chối
+
     def server_bind(self):
         """Bỏ bước tra tên miền ngược của HTTPServer: máy có DNS chậm sẽ phải chờ vài chục giây"""
         TCPServer.server_bind(self)
@@ -114,13 +117,15 @@ class LoginPage:
                     self._send(200, _form(window))
 
             def do_POST(self):
+                length = self.headers.get("Content-Length", "")
+                # Đọc hết rồi mới trả lời, nếu không hệ điều hành có thể cắt kết nối và người dùng không thấy lỗi
+                body = self.rfile.read(min(int(length), MAX_READ)) if length.isdigit() else b""
                 if not self._expected():
                     return
-                length = self.headers.get("Content-Length", "")
                 if not length.isdigit() or int(length) > MAX_BODY:
                     self._send(400, _form(window, "Nội dung vừa dán không giống sessionid"))
                     return
-                data = parse_qs(self.rfile.read(int(length)).decode("utf-8", "replace"))
+                data = parse_qs(body.decode("utf-8", "replace"))
                 if window and "window" in data:
                     self._finish("Đang mở cửa sổ đăng nhập…")
                     return
