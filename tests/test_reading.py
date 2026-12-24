@@ -2,7 +2,8 @@ import pytest
 
 import vnoi_session
 from vnoi_read_problem import list_problems, search_problems
-from vnoi_read_statement import get_time_limit, parse_problem
+from pages import contest_page
+from vnoi_read_statement import get_editorial, get_problem, get_time_limit, parse_problem
 from vnoi_session import LOGIN_ERROR, VnoiError, current_user, fetch, make_session, url_for
 
 
@@ -30,6 +31,22 @@ def test_statement_sample_inside_table_keeps_line_breaks():
 def test_statement_nested_list_and_pdf():
     assert "- a\n  - b" in statement("<ul><li>a<ul><li>b</li></ul></li></ul>")
     assert "https://oj.vnoi.info/pdf/x.pdf" in statement('<object data="/pdf/x.pdf" type="application/pdf"></object>')
+
+
+def test_statement_warns_only_while_competing(html, fake, monkeypatch):
+    def read(status):
+        page = html("problem.html") + '<div id="contest-info"><a href="/contest/cup">C</a></div>'
+        return get_problem(fake({"/problem/x": page, "/contest/cup": contest_page(status)}), "x")
+    assert read("You have 1:00 remaining.").startswith("⚠ Tài khoản đang thi trong contest cup")
+    assert read("Spectating, contest ends in 1:00.").startswith("# VOI 23")
+    monkeypatch.setenv("VNOI_ALLOW_CONTEST", "cup")
+    assert read("You have 1:00 remaining.").startswith("# VOI 23")
+
+
+def test_editorial(html, fake):
+    text = get_editorial(fake({"/problem/x/editorial": html("editorial.html")}), "x")
+    assert "KHÔNG nộp code chép từ đây" in text and "Remember to use" not in text
+    assert "duyệt tất cả các xâu con độ dài ~3~" in text and "using namespace std;" in text
 
 
 def test_time_limit(html, fake):

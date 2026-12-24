@@ -2,7 +2,8 @@ import pytest
 import requests
 
 import server
-from vnoi_history import has_next_page, language_key, my_submissions, parse_submission_list, raw_source
+from vnoi_history import (has_next_page, language_key, my_submissions, parse_submission_list, problem_submissions,
+                          raw_source)
 from vnoi_session import VnoiError
 from vnoi_submit import find_lost_submission
 
@@ -12,13 +13,20 @@ USER = {"/user": '<a href="/submissions/user/me/">View</a>'}
 def test_submission_list(html):
     rows = parse_submission_list(html("submissions.html"))
     assert [r["status"] for r in rows] == ["G", "AC", "WA"]
-    assert rows[2] == {"id": "14271691", "status": "WA", "score": "3/18", "language": "C++17", "problem": "ndccard",
+    assert rows[2] == {"id": "14271691", "user": "user3", "status": "WA", "score": "3/18", "language": "C++17", "problem": "ndccard",
                        "time": "2026-12-24T17:30:16.175785+00:00", "runtime": "0.07s", "memory": "892.00 KB"}
 
 
 def test_my_submissions_of_one_problem(html, fake):
     rows, has_next = my_submissions(fake({**USER, "/problem/abc/submissions/me/": html("submissions.html")}), "abc")
     assert len(rows) == 3 and not has_next
+
+
+def test_problem_submissions_need_no_login(html, fake, monkeypatch):
+    s = fake({"/problem/abc/submissions/": html("submissions.html")})
+    assert [r["user"] for r in problem_submissions(s, "abc")[0]] == ["user1", "user2", "user3"]
+    monkeypatch.setattr(server, "make_session", lambda login=True: s if not login else pytest.fail("không cần cookie"))
+    assert "14271692 | user2 | AC" in server.vnoi_problem_submissions("abc")
 
 
 def test_filters_and_paging(html, fake):

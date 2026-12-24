@@ -50,10 +50,11 @@ def submit_form(contest: str = "") -> str:
             '<option value="30">Pascal</option></select></form></body></html>')
 
 
-def contest_page(status: str, inside: str = "", button: str = "", key: str = "cup", login: bool = True) -> str:
-    """inside: contest mà tài khoản đang ở trong; button: "join" hoặc "leave" """
+def contest_page(status: str, inside: str = "", button: str = "", label: str = "Virtual join", login: bool = True) -> str:
+    """inside: contest mà tài khoản đang ở trong; button: "join" hoặc "leave"; label: chữ trên nút"""
     info = f'<div id="contest-info"><a href="/contest/{inside}">C</a><a href="/contest/{inside}/ranking/">R</a></div>' if inside else ""
-    form = (f'<form action="/contest/{key}/{button}" method="post"><input name="csrfmiddlewaretoken" value="tok"></form>'
+    form = (f'<form action="/contest/cup/{button}" method="post"><input name="csrfmiddlewaretoken" value="tok">'
+            f'<input type="submit" value="{label}"></form>'
             if button else "")
     menu = "" if login else '<span id="user-links"><a href="/accounts/login/?next=/">Log in</a></span>'
     return f'<html><body>{menu}{info}{form}<div id="banner"><a class="date" href="#">{status}</a></div></body></html>'

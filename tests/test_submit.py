@@ -77,7 +77,7 @@ def test_lost_response_is_reported_as_unknown(fake, routes, code):
 
 
 @pytest.mark.parametrize("status", ["You have 1:00 remaining.", "Contest ends in 1:00.", "Starting in 1:00.",
-                                    "Spectating, contest ends in 1:00.", "chữ lạ"])
+                                    "chữ lạ"])
 def test_live_contest_is_blocked(fake, monkeypatch, status):
     routes = {FORM: submit_form("cup"), "/contest/cup": contest_page(status)}
     s = fake(routes, OK)
@@ -88,8 +88,9 @@ def test_live_contest_is_blocked(fake, monkeypatch, status):
     assert submit_problem(s, "abc", CODE) == "123"
 
 
-@pytest.mark.parametrize("status", ["Contest is over.", "Participating virtually, 1:00 remaining."])
-def test_finished_or_virtual_contest_is_allowed(fake, status):
+@pytest.mark.parametrize("status", ["Contest is over.", "Participating virtually, 1:00 remaining.",
+                                    "Spectating, contest ends in 1:00."])
+def test_not_competing_is_allowed(fake, status):
     s = fake({FORM: submit_form("cup"), "/contest/cup": contest_page(status)}, OK)
     assert submit_problem(s, "abc", CODE) == "123"
 

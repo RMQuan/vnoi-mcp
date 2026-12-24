@@ -1,4 +1,4 @@
-"""Lịch sử nộp bài của chính tài khoản đang dùng"""
+"""Danh sách bài nộp (của mình, hoặc của mọi người trên một bài) và mã nguồn"""
 import re
 
 import requests
@@ -25,8 +25,10 @@ def parse_submission_list(html: str) -> list[dict]:
     for row in BeautifulSoup(html, "html.parser").select("div.submission-row[id]"):
         link = row.select_one(".sub-info .name a")
         when = row.select_one("[data-iso]")
+        author = row.select_one('.sub-info a[href^="/user/"]')
         rows.append({
             "id": row["id"],
+            "user": author["href"].rstrip("/").split("/")[-1] if author else "?",
             "status": text(row.select_one(".state .status")) or "?",
             "score": re.sub(r"\s+", "", text(row.select_one(".score"))) or "-",
             "language": text(row.select_one(".state .language")),
@@ -56,19 +58,14 @@ def language_key(html: str, language: str) -> str:
     raise VnoiError(f"Không lọc được theo ngôn ngữ {language!r}. Các lựa chọn: {', '.join(options.values()) or 'không đọc được'}")
 
 
-def my_submissions(s: requests.Session, problem_code: str = "", status: str = "",
-                   language: str = "", page: int = 1) -> tuple[list[dict], bool]:
-    """Các bài đã nộp ở một trang, và còn trang sau hay không"""
-    problem_code, params = problem_code.strip(), {}
+def _list(s: requests.Session, url: str, problem_code: str, status: str, language: str,
+          page: int) -> tuple[list[dict], bool]:
+    """Đọc một trang danh sách, trả về (các dòng, còn trang sau hay không)"""
+    params = {}
     if status.strip():
         params["status"] = status.strip().upper()
         if params["status"] not in STATUSES:
             raise VnoiError(f"Không có verdict {status!r}. Các lựa chọn: {', '.join(STATUSES)}")
-    user = current_user(s)
-    if problem_code:
-        url = url_for("problem", problem_code, "submissions", user) + "/"
-    else:
-        url = url_for("submissions", "user", user) + "/"
     if language.strip():
         params["language"] = language_key(fetch(s, url), language)
     html = fetch(s, url + (str(page) if page > 1 else ""), params=params)
@@ -76,6 +73,21 @@ def my_submissions(s: requests.Session, problem_code: str = "", status: str = ""
     for r in rows:                            # trang của riêng một bài không ghi lại mã bài
         r["problem"] = r["problem"] or problem_code or "?"
     return rows, has_next_page(html)
+
+
+def my_submissions(s: requests.Session, problem_code: str = "", status: str = "",
+                   language: str = "", page: int = 1) -> tuple[list[dict], bool]:
+    """Bài nộp của tài khoản đang dùng"""
+    problem_code, user = problem_code.strip(), current_user(s)
+    parts = ("problem", problem_code, "submissions", user) if problem_code else ("submissions", "user", user)
+    return _list(s, url_for(*parts) + "/", problem_code, status, language, page)
+
+
+def problem_submissions(s: requests.Session, problem_code: str, status: str = "",
+                        language: str = "", page: int = 1) -> tuple[list[dict], bool]:
+    """Bài nộp của mọi người trên một bài"""
+    problem_code = problem_code.strip()
+    return _list(s, url_for("problem", problem_code, "submissions") + "/", problem_code, status, language, page)
 
 
 def raw_source(s: requests.Session, submission_id: str) -> str:

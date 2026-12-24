@@ -8,7 +8,7 @@ from vnoi_session import VnoiError, check_id, fetch, url_for
 MAX_SUBMISSIONS = 12
 
 
-def _batch_status(batch: dict) -> str:
+def batch_status(batch: dict) -> str:
     """Verdict của cả batch: lỗi đầu tiên gặp, không có lỗi thì AC, bị bỏ qua hết thì SC"""
     statuses = [c["status"] for c in batch["cases"]] or [batch["status"] or "?"]
     failed = [st for st in statuses if st not in PASSED]
@@ -19,8 +19,12 @@ def _failed_tests(result: dict) -> list[str]:
     return [test_name(b, c) for b in result["batches"] for c in b["cases"] if c["status"] not in PASSED]
 
 
-def compare(correct: dict[str, dict], wrong: dict[str, dict], time_limit: float | None = None) -> str:
-    """correct / wrong: submission ID → kết quả của parse_submission"""
+def compare(correct: dict[str, dict], wrong: dict[str, dict], time_limit: float | None = None,
+            names: dict[str, str] | None = None) -> str:
+    """correct / wrong: submission ID → kết quả của parse_submission. names: ID → tên file để hiện kèm"""
+    def label(sid):
+        return f"{sid} ({names[sid]})" if names and sid in names else sid
+
     everything = {**correct, **wrong}
     problems = {r["problem"] for r in everything.values()}
     if len(problems) > 1:
@@ -31,20 +35,20 @@ def compare(correct: dict[str, dict], wrong: dict[str, dict], time_limit: float 
 
     count = max(len(r["batches"]) for r in everything.values())
     batched = any(b["batch"] for r in everything.values() for b in r["batches"])
-    names = [f"B{i + 1}" for i in range(count)] if batched else []
-    lines = ["| Submission | Loại | Verdict | " + "".join(f"{n} | " for n in names) + "Test sai | Chậm nhất |",
-             "|" + "---|" * (len(names) + 5)]
+    columns = [f"B{i + 1}" for i in range(count)] if batched else []
+    lines = ["| Submission | Loại | Verdict | " + "".join(f"{c} | " for c in columns) + "Test sai | Chậm nhất |",
+             "|" + "---|" * (len(columns) + 5)]
     slowest = {}
     for sid, r in everything.items():
         times = [c["seconds"] for b in r["batches"] for c in b["cases"] if c["seconds"] is not None]
         slowest[sid] = max(times, default=None)
         total = sum(len(b["cases"]) for b in r["batches"])
-        cells = [_batch_status(b) for b in r["batches"]] if batched else []
-        cells += ["-"] * (len(names) - len(cells))
+        cells = [batch_status(b) for b in r["batches"]] if batched else []
+        cells += ["-"] * (len(columns) - len(cells))
         # Test TLE không có thời gian thật, nên "chậm nhất" chỉ là của các test còn lại
         shown = ">TL" if r["verdict"] == "TLE" else f"{slowest[sid]:.3f}s" if times else "-"
         lines.append("| " + " | ".join([
-            sid, "đúng" if sid in correct else "sai", r["verdict"] or "?", *cells,
+            label(sid), "đúng" if sid in correct else "sai", r["verdict"] or "?", *cells,
             f"{len(_failed_tests(r))}/{total}", shown]) + " |")
 
     notes = []
@@ -52,19 +56,19 @@ def compare(correct: dict[str, dict], wrong: dict[str, dict], time_limit: float 
         if r["verdict"] != "AC":
             failure = first_failure(r)
             where = f" ở {test_name(*failure)}" if failure else ""
-            notes.append(f"⚠ Lời giải đúng {sid} bị {r['verdict']}{where}: test, checker, giới hạn "
+            notes.append(f"⚠ Lời giải đúng {label(sid)} bị {r['verdict']}{where}: test, checker, giới hạn "
                          "hoặc chính lời giải có vấn đề.")
     for sid, r in wrong.items():
         failed = _failed_tests(r)
         if r["verdict"] == "AC":
-            notes.append(f"⚠ Lời giải sai {sid} vẫn AC: cần thêm test để loại nó.")
+            notes.append(f"⚠ Lời giải sai {label(sid)} vẫn AC: cần thêm test để loại nó.")
         elif r["verdict"] == "CE":
-            notes.append(f"⚠ Lời giải sai {sid} bị lỗi biên dịch nên không nói lên gì về test.")
+            notes.append(f"⚠ Lời giải sai {label(sid)} bị lỗi biên dịch nên không nói lên gì về test.")
         elif len(failed) == 1:
-            notes.append(f"• Lời giải sai {sid} chỉ bị loại bởi đúng một test ({failed[0]}).")
+            notes.append(f"• Lời giải sai {label(sid)} chỉ bị loại bởi đúng một test ({failed[0]}).")
     if batched and wrong:
-        useless = [name for i, name in enumerate(names)
-                   if all(i < len(r["batches"]) and _batch_status(r["batches"][i]) == "AC" for r in wrong.values())]
+        useless = [name for i, name in enumerate(columns)
+                   if all(i < len(r["batches"]) and batch_status(r["batches"][i]) == "AC" for r in wrong.values())]
         if useless:
             notes.append(f"• Batch không loại được lời giải sai nào: {', '.join(useless)} "
                          "(bình thường nếu là subtask dễ).")
@@ -79,6 +83,14 @@ def compare(correct: dict[str, dict], wrong: dict[str, dict], time_limit: float 
     return f"So sánh trên bài {problem}\n\n" + "\n".join(lines) + ("\n\n" + "\n".join(notes) if notes else "")
 
 
+def safe_time_limit(s: requests.Session, problem: str | None) -> float | None:
+    """Không đọc được thì chỉ mất phần nhận xét time limit, không làm hỏng cả bảng"""
+    try:
+        return get_time_limit(s, problem) if problem else None
+    except (requests.RequestException, VnoiError):
+        return None
+
+
 def compare_submissions(s: requests.Session, correct_ids: list[str], wrong_ids: list[str]) -> str:
     correct_ids = list(dict.fromkeys(check_id(i) for i in correct_ids))
     wrong_ids = list(dict.fromkeys(check_id(i) for i in wrong_ids))
@@ -91,11 +103,5 @@ def compare_submissions(s: requests.Session, correct_ids: list[str], wrong_ids: 
         raise VnoiError(f"So sánh tối đa {MAX_SUBMISSIONS} submission mỗi lần")
 
     results = {sid: parse_submission(fetch(s, url_for("submission", sid))) for sid in ids}
-    time_limit = None
-    problem = results[ids[0]]["problem"]
-    if problem:
-        try:
-            time_limit = get_time_limit(s, problem)
-        except (requests.RequestException, VnoiError):
-            pass                              # chỉ mất phần nhận xét time limit
-    return compare({i: results[i] for i in correct_ids}, {i: results[i] for i in wrong_ids}, time_limit)
+    return compare({i: results[i] for i in correct_ids}, {i: results[i] for i in wrong_ids},
+                   safe_time_limit(s, results[ids[0]]["problem"]))

@@ -278,21 +278,25 @@ def format_result(submission_id: str, result: dict, full: bool = False) -> str:
     return "\n".join(lines)
 
 
-def get_result(s: requests.Session, submission_id: str, wait: int = 45,
-               full: bool = False, test: str = "", interval: int = 3) -> str:
-    """Chờ chấm tối đa `wait` giây rồi trả về kết quả (hoặc chi tiết một test)"""
-    submission_id = check_id(submission_id)
-    wait = max(0, min(wait, MAX_WAIT))
-    deadline = time.monotonic() + wait
+def wait_graded(s: requests.Session, submission_id: str, wait: float, interval: int = 3) -> dict:
+    """Chờ chấm tối đa `wait` giây. Hết giờ thì trả về kết quả dở dang, với result["grading"] là True"""
+    deadline = time.monotonic() + max(0, min(wait, MAX_WAIT))
     while True:
         try:
             result = parse_submission(fetch(s, url_for("submission", submission_id)))
-            if not result["grading"]:
-                return format_test(submission_id, result, test) if test.strip() \
-                    else format_result(submission_id, result, full)
-            if time.monotonic() >= deadline:
-                return format_pending(submission_id, result, wait)
+            if not result["grading"] or time.monotonic() >= deadline:
+                return result
         except (requests.ConnectionError, requests.Timeout):
             if time.monotonic() >= deadline:  # rớt mạng thoáng qua thì thử lại tới hết giờ
                 raise
         time.sleep(interval)
+
+
+def get_result(s: requests.Session, submission_id: str, wait: int = 45,
+               full: bool = False, test: str = "") -> str:
+    """Chờ chấm rồi trả về kết quả (hoặc chi tiết một test)"""
+    submission_id = check_id(submission_id)
+    result = wait_graded(s, submission_id, wait)
+    if result["grading"]:
+        return format_pending(submission_id, result, max(0, min(wait, MAX_WAIT)))
+    return format_test(submission_id, result, test) if test.strip() else format_result(submission_id, result, full)

@@ -5,6 +5,7 @@ import requests
 from bs4 import BeautifulSoup, Tag
 from markdownify import MarkdownConverter
 
+from vnoi_contest import competing_in
 from vnoi_session import BASE_URL, VnoiError, fetch, make_session, url_for
 
 
@@ -64,12 +65,36 @@ def parse_problem(html: str, code: str) -> str:
 
 def get_problem(s: requests.Session, code: str) -> str:
     """Lấy đề bài (tên, giới hạn, nội dung, test mẫu) dạng Markdown"""
-    return parse_problem(fetch(s, url_for("problem", code)), code)
+    html = fetch(s, url_for("problem", code))
+    statement = parse_problem(html, code)
+    try:
+        live = competing_in(s, BeautifulSoup(html, "html.parser"))
+    except (requests.RequestException, VnoiError):
+        live = None                           # chỉ mất lời nhắc, lúc nộp vẫn kiểm tra lại
+    if live:
+        statement = (f"⚠ Tài khoản đang thi trong contest {live[0]} ({live[1]}). Dùng AI giải bài trong contest "
+                     f"đang diễn ra là vi phạm luật VNOI: hãy báo người dùng, đừng giải.\n\n{statement}")
+    return statement
+
+
+def get_editorial(s: requests.Session, code: str) -> str:
+    """Lời giải (editorial) của một bài dạng Markdown"""
+    soup = BeautifulSoup(fetch(s, url_for("problem", code, "editorial")), "html.parser")
+    body = soup.select_one("div.content-description")
+    if body is None:
+        raise VnoiError(f"Không đọc được editorial của bài {code}")
+    unsolved = body.select_one(".alert")      # VNOJ chỉ hiện khung nhắc này khi chưa AC
+    warning = ""
+    if unsolved:
+        unsolved.decompose()
+        warning = ("⚠ Bài này chưa được AC bằng tài khoản đang dùng. Theo luật VNOI, nộp lời giải của editorial khi chưa "
+                   "tự giải được có thể bị cấm tài khoản: chỉ dùng để hiểu ý tưởng, KHÔNG nộp code chép từ đây.\n\n")
+    return f"{warning}# Editorial: {code}\n\n{_to_markdown(body)}"
 
 
 def get_time_limit(s: requests.Session, code: str) -> float | None:
     """Time limit (giây) của bài, None nếu không đọc được"""
-    m = re.search(r"^- Time limit: ([\d.]+)s", get_problem(s, code), re.M)
+    m = re.search(r"^- Time limit: ([\d.]+)s", parse_problem(fetch(s, url_for("problem", code)), code), re.M)
     return float(m.group(1)) if m else None
 
 
