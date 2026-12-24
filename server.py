@@ -272,6 +272,7 @@ def kiem_tra_de(problem_code: str) -> str:
 
 
 def main():
+    sys.stdout.reconfigure(errors="replace")  # Windows: ghi ra file hay pipe thì có thể không có đủ chữ tiếng Việt
     parser = argparse.ArgumentParser(prog="vnoi-mcp", description="MCP server cho VNOI Online Judge")
     commands = parser.add_subparsers(dest="command", title="lệnh (bỏ trống để chạy MCP server)")
     signin = commands.add_parser("login", help="đăng nhập VNOI bằng trình duyệt mặc định")
@@ -283,7 +284,6 @@ def main():
     elif args.command == "logout":
         print("Đã xóa phiên đăng nhập đã lưu" if forget_session() else "Không có phiên đăng nhập nào được lưu")
     else:
-        sys.stdout.reconfigure(errors="replace")      # Windows: stdout không phải màn hình thì có thể thiếu tiếng Việt
         if not args.paste:
             print("Hãy đăng nhập trong trình duyệt vừa mở...", flush=True)
         try:

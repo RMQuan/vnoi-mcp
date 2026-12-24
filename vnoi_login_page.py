@@ -8,6 +8,7 @@ import threading
 from collections.abc import Callable
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socketserver import TCPServer
 from urllib.parse import parse_qs
 
 import requests
@@ -68,6 +69,13 @@ Nếu sau này bạn đăng xuất VNOI ở trình duyệt này thì vnoi-mcp c�
     return _page("Đăng nhập VNOI cho vnoi-mcp", body)
 
 
+class LocalServer(ThreadingHTTPServer):
+    def server_bind(self):
+        """Bỏ bước tra tên miền ngược của HTTPServer: máy có DNS chậm sẽ phải chờ vài chục giây"""
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 class LoginPage:
     """sign_in: nhận chuỗi người dùng dán, trả về username hoặc báo VnoiError.
     window: tên trình duyệt có thể mở cửa sổ riêng, None nếu không có."""
@@ -124,7 +132,7 @@ class LoginPage:
             def log_message(self, *args):
                 pass
 
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._server = LocalServer(("127.0.0.1", 0), Handler)
         self.host = f"127.0.0.1:{self._server.server_port}"
         self.url = f"http://{self.host}{path}"
         threading.Thread(target=self._server.serve_forever, daemon=True).start()

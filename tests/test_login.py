@@ -140,6 +140,13 @@ def test_other_default_browsers_get_a_page_for_pasting(page):
         send(url)                                                          # xong việc thì trang không còn chạy
 
 
+def test_page_opens_without_a_name_lookup(page, monkeypatch):
+    monkeypatch.setattr("socket.getfqdn", lambda *args: pytest.fail("máy có DNS chậm sẽ bị treo ở đây"))
+    url, _ = page()
+    send(url, {"sessionid": "real"})
+    vnoi_login.login(wait=20)
+
+
 def test_page_can_switch_to_a_window(page):
     url, launches = page()
     assert "Đang mở cửa sổ" in send(url, {"window": "1"})[1]

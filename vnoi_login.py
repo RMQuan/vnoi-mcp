@@ -43,6 +43,16 @@ WINDOWS_BROWSERS = (r"Google\Chrome\Application\chrome.exe", r"Microsoft\Edge\Ap
                     r"Vivaldi\Application\vivaldi.exe", r"Chromium\Application\chrome.exe")
 
 
+# Gán fd 3, 4 rồi biến thành trình duyệt. Không dùng sh vì dash (Ubuntu, Debian) không nhận số fd từ 10 trở lên.
+SET_FDS = """
+import os, sys
+for source, target in zip(map(int, sys.argv[1:3]), (3, 4)):
+    os.dup2(source, target)
+    os.close(source)
+os.execv(sys.argv[3], sys.argv[3:])
+"""
+
+
 class _Closed(Exception):
     """Trình duyệt đã bị đóng"""
 
@@ -146,7 +156,7 @@ def _spawn(command: list[str], child_in: int, child_out: int) -> subprocess.Pope
     # Trình duyệt đọc lệnh ở fd 3 và trả lời ở fd 4. Dời lên số cao để hai phép gán không đè nhau.
     high = [fcntl.fcntl(fd, fcntl.F_DUPFD_CLOEXEC, 20) for fd in (child_in, child_out)]
     try:
-        return subprocess.Popen(["/bin/sh", "-c", f'exec "$@" 3<&{high[0]} 4>&{high[1]}', "sh", *command],
+        return subprocess.Popen([sys.executable, "-I", "-c", SET_FDS, *map(str, high), *command],
                                 pass_fds=high, start_new_session=True, **quiet)
     finally:
         for fd in high:

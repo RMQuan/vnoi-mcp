@@ -4,7 +4,7 @@ import os
 import tempfile
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import pytest
@@ -12,6 +12,7 @@ import requests
 
 import vnoi_login
 import vnoi_session
+from vnoi_login_page import LocalServer
 
 pytestmark = pytest.mark.skipif(not os.environ.get("VNOI_TEST_REAL_BROWSER"), reason="cần VNOI_TEST_REAL_BROWSER=1")
 real_sleep, real_send = time.sleep, requests.Session.send
@@ -48,7 +49,7 @@ class FakeVnoi(BaseHTTPRequestHandler):
 
 
 def test_real_browser(monkeypatch):
-    server = ThreadingHTTPServer(("127.0.0.1", 0), FakeVnoi)
+    server = LocalServer(("127.0.0.1", 0), FakeVnoi)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     monkeypatch.setattr(time, "sleep", real_sleep)
     monkeypatch.setattr("requests.sessions.Session.send", real_send)
@@ -59,7 +60,7 @@ def test_real_browser(monkeypatch):
     if real_browser:
         monkeypatch.setenv("VNOI_BROWSER", real_browser)
     default, other = vnoi_login.find_browsers()
-    print(f"Trình duyệt mặc định: {default}\nTrình duyệt khác: {other}")
+    print(f"default: {default}\nother: {other}")         # không dấu: Windows trên CI in bằng cp1252
     monkeypatch.setattr(vnoi_login, "find_browsers", lambda: (default or other, None))
     browser = vnoi_login._Browser
     monkeypatch.setattr(vnoi_login, "_Browser", lambda command, url: browser([*command, "--headless=new"], url))
