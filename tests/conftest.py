@@ -55,7 +55,8 @@ def fake():
 def isolated(monkeypatch, tmp_path):
     """Không test nào được đọc .env thật, ngủ thật, hay ra mạng thật"""
     monkeypatch.setattr(vnoi_session, "ENV_FILE", tmp_path / ".env")
-    for name in ("VNOI_SESSION", "VNOI_ALLOW_CONTEST", "VNOI_SUBMIT_DIR"):
+    monkeypatch.setattr(vnoi_session, "SESSION_FILE", tmp_path / "config" / "session.json")
+    for name in ("VNOI_SESSION", "VNOI_ALLOW_CONTEST", "VNOI_SUBMIT_DIR", "VNOI_BROWSER"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(vnoi_submit.time, "sleep", lambda _: None)
     monkeypatch.setattr(vnoi_result.time, "sleep", lambda _: None)
@@ -63,3 +64,4 @@ def isolated(monkeypatch, tmp_path):
     def no_network(*args, **kwargs):
         raise AssertionError("Test không được ra mạng")
     monkeypatch.setattr("requests.sessions.Session.send", no_network)
+    monkeypatch.setattr("vnoi_login.open_default", no_network)

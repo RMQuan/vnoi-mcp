@@ -1,3 +1,5 @@
+import hashlib
+import json
 import os
 import re
 from pathlib import Path
@@ -8,10 +10,12 @@ from bs4 import BeautifulSoup, Tag
 from dotenv import dotenv_values
 
 ENV_FILE = Path(__file__).parent / ".env"
+# Cookie do vnoi_login lưu. Để ngoài thư mục code vì bản cài bằng uvx nằm trong cache, có thể bị xóa.
+SESSION_FILE = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "vnoi-mcp" / "session.json"
 BASE_URL = "https://oj.vnoi.info"
 DOMAIN = "oj.vnoi.info"
 LOGIN_PATH = "/accounts/login"
-LOGIN_ERROR = "Chưa đăng nhập hoặc cookie hết hạn, hãy cập nhật VNOI_SESSION trong .env"
+LOGIN_ERROR = "Chưa đăng nhập hoặc cookie hết hạn. Hãy gọi vnoi_login để người dùng đăng nhập lại"
 TIMEOUT = (10, 30)                            # (kết nối, chờ dữ liệu), tính bằng giây
 DEFAULT_HUMAN = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
 
@@ -36,15 +40,53 @@ def setting(name: str) -> str:
     return (os.environ.get(name) or dotenv_values(ENV_FILE).get(name) or "").strip()
 
 
+def _fingerprint(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def save_session(cookie: str) -> None:
+    """Lưu cookie vào file chỉ chủ máy đọc được.
+    Ghi kèm dấu vân tay của VNOI_SESSION lúc này, để biết sau đó người dùng có tự đổi nó không."""
+    SESSION_FILE.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    temp = SESSION_FILE.with_suffix(".tmp")
+    temp.unlink(missing_ok=True)
+    with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
+        json.dump({"session": cookie, "replaces": _fingerprint(setting("VNOI_SESSION"))}, f)
+    temp.replace(SESSION_FILE)
+
+
+def forget_session() -> bool:
+    """Xóa cookie đã lưu. Trả về False nếu không có gì để xóa."""
+    existed = SESSION_FILE.exists()
+    SESSION_FILE.unlink(missing_ok=True)
+    return existed
+
+
+def session_cookie() -> str:
+    """Cookie đang dùng: ưu tiên lần đăng nhập bằng vnoi_login, trừ khi VNOI_SESSION được đổi sau đó"""
+    configured = setting("VNOI_SESSION")
+    try:
+        saved = json.loads(SESSION_FILE.read_text(encoding="utf-8"))
+        if saved["replaces"] == _fingerprint(configured):
+            return saved["session"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return configured
+
+
 def make_session(login: bool = True) -> requests.Session:
-    """Tạo session VNOI (cookie lấy từ .env).
+    """Tạo session VNOI bằng cookie đang có.
     login=False: trang công khai, không có cookie vẫn đọc được."""
+    cookie = session_cookie()
+    if login and not cookie:
+        raise VnoiError("Chưa đăng nhập VNOI. Hãy gọi vnoi_login để người dùng đăng nhập")
+    return session_with(cookie)
+
+
+def session_with(cookie: str) -> requests.Session:
     s = _Session()                            # giữ cookie và header cho mọi request
-    session_id = setting("VNOI_SESSION")
-    if session_id:
-        s.cookies.set("sessionid", session_id, domain=DOMAIN)
-    elif login:
-        raise VnoiError("Chưa có VNOI_SESSION trong .env (copy cookie sessionid từ trình duyệt)")
+    if cookie:
+        s.cookies.set("sessionid", cookie, domain=DOMAIN)
     s.headers["User-Agent"] = DEFAULT_HUMAN
     s.headers["Accept-Language"] = "en"       # các hàm đọc HTML dựa vào chữ tiếng Anh
     return s
@@ -90,7 +132,7 @@ def fetch(s: requests.Session, url: str, **kwargs) -> str:
     if r.status_code >= 400:
         msg = f"VNOI trả về HTTP {r.status_code}: {page_message(r.text)}"
         if logged_out(BeautifulSoup(r.text, "html.parser")):
-            msg += " (đang CHƯA đăng nhập: nếu đây là bài/contest riêng tư, hãy cập nhật VNOI_SESSION)"
+            msg += " (đang CHƯA đăng nhập: nếu đây là bài/contest riêng tư, hãy gọi vnoi_login)"
         raise VnoiError(msg, r.status_code)
     return r.text
 

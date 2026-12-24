@@ -1,5 +1,6 @@
 """Danh sách bài nộp (của mình, hoặc của mọi người trên một bài) và mã nguồn"""
 import re
+from datetime import datetime
 
 import requests
 from bs4 import BeautifulSoup
@@ -38,6 +39,11 @@ def parse_submission_list(html: str) -> list[dict]:
             "memory": text(row.select_one(".sub-usage .memory")),
         })
     return rows
+
+
+def local_time(iso: str | None) -> str:
+    """Giờ UTC của danh sách → giờ trên máy người dùng, cho khớp với giờ ở trang kết quả"""
+    return f"{datetime.fromisoformat(iso).astimezone():%Y-%m-%d %H:%M:%S}" if iso else "?"
 
 
 def has_next_page(html: str) -> bool:

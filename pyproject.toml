@@ -24,8 +24,8 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 py-modules = [
-    "server", "vnoi_compare", "vnoi_contest", "vnoi_history", "vnoi_read_problem",
-    "vnoi_read_statement", "vnoi_result", "vnoi_session", "vnoi_setter", "vnoi_submit", "vnoi_verify",
+    "server", "vnoi_compare", "vnoi_contest", "vnoi_history", "vnoi_login", "vnoi_login_page",
+    "vnoi_read_problem", "vnoi_read_statement", "vnoi_result", "vnoi_session", "vnoi_setter", "vnoi_submit", "vnoi_verify",
 ]
 
 [tool.pytest.ini_options]

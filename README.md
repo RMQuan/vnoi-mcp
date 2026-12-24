@@ -29,18 +29,13 @@ Read problems, submit code, inspect verdicts, and check whether your tests are s
 
 You need [uv](https://docs.astral.sh/uv/getting-started/installation/). It installs Python 3.12 for you if necessary.
 
-### 1. Copy your VNOI session cookie
+### 1. Connect your client
 
-1. Log in to [oj.vnoi.info](https://oj.vnoi.info).
-2. Open DevTools (`F12`, or `Cmd + Option + I` on macOS) → **Application** → **Cookies** → `https://oj.vnoi.info`.
-3. Copy the value of `sessionid`.
+**Claude Code**
 
-> [!WARNING]
-> This cookie gives **full access to your VNOI account**, like a password. Don't share it, commit it, or paste it into a chat.
-
-You can skip this step if you only want to read public problems.
-
-### 2. Connect your client
+```bash
+claude mcp add vnoi -- uvx --from git+https://github.com/RMQuan/vnoi-mcp vnoi-mcp
+```
 
 **Claude Desktop, Cursor, LM Studio** and other clients with a JSON config:
 
@@ -49,33 +44,51 @@ You can skip this step if you only want to read public problems.
   "mcpServers": {
     "vnoi": {
       "command": "uvx",
-      "args": ["--from", "git+https://github.com/RMQuan/vnoi-mcp", "vnoi-mcp"],
-      "env": { "VNOI_SESSION": "your_sessionid" }
+      "args": ["--from", "git+https://github.com/RMQuan/vnoi-mcp", "vnoi-mcp"]
     }
   }
 }
 ```
 
-**Claude Code**, from a local clone that keeps the cookie in `.env`:
+If a macOS app can't find `uvx`, use the full path printed by `which uvx`.
 
-```bash
-git clone https://github.com/RMQuan/vnoi-mcp.git
-cd vnoi-mcp
-cp .env.example .env      # then fill in VNOI_SESSION
-claude mcp add vnoi -- uv --directory "$PWD" run server.py
-```
+### 2. Log in
 
-If a macOS app can't find `uv` or `uvx`, use the full path printed by `which uvx`.
+You can skip this step if you only want to read public problems.
+
+Ask your assistant to *"log in to VNOI"*. It opens your default browser, and what happens next depends on which one that is:
+
+| Default browser | What you do |
+|---|---|
+| Chrome, Edge, Brave, Vivaldi, Chromium, or Cốc Cốc on Windows | Log in to VNOI in the separate window that opens. That's all |
+| Firefox, Safari, Arc, Dia and others | Follow the page that opens: copy one cookie from VNOI and paste it there. If you also have a browser from the first row, the page offers its window instead |
+
+Either way the assistant only gets your username back. It never sees your password or your cookie.
+
+The separate window starts signed out, because it doesn't touch your normal browser profile. If Google refuses to sign you in there, or the computer has no screen, [log in from a terminal](#logging-in-from-a-terminal).
 
 ### 3. Check that it works
 
 Ask your assistant to *"check my VNOI login"*. It should answer with your username.
 
+### Logging in from a terminal
+
+```bash
+uvx --from git+https://github.com/RMQuan/vnoi-mcp vnoi-mcp login --paste
+```
+
+It asks for your `sessionid` cookie, which stays hidden while you paste it. To find it, log in to [oj.vnoi.info](https://oj.vnoi.info), open DevTools (`F12`, or `Cmd + Option + I` on macOS) → **Application** (**Storage** in Firefox and Safari) → **Cookies** → `https://oj.vnoi.info`.
+
+> [!WARNING]
+> This cookie gives **full access to your VNOI account**, like a password. Don't share it, commit it, or paste it into a chat.
+
+Without `--paste`, the same command opens your default browser as described above. `vnoi-mcp logout` removes the saved login from your computer.
+
 ## Tools
 
 ### Read
 
-These work without a cookie, as long as the page is public.
+These work without logging in, as long as the page is public.
 
 | Tool | What it does |
 |---|---|
@@ -89,7 +102,8 @@ These work without a cookie, as long as the page is public.
 
 | Tool | What it does |
 |---|---|
-| `vnoi_check_login` | Shows which account the cookie belongs to |
+| `vnoi_login` | Opens your default browser so you can log in |
+| `vnoi_check_login` | Shows which account is logged in |
 | `vnoi_submit` | Submits a file or pasted code, waits up to 45 seconds, and returns the result |
 | `vnoi_get_result` | Returns a result, partial results while judging, or the details of one test |
 | `vnoi_my_submissions` | Lists your submissions, filtered by problem, verdict or language |
@@ -206,12 +220,14 @@ Put these in `.env` for a local clone, or in the `env` block of your client's co
 
 | Variable | Purpose |
 |---|---|
-| `VNOI_SESSION` | Your `sessionid` cookie |
+| `VNOI_SESSION` | A `sessionid` cookie, if you prefer to configure it yourself. A later login through `vnoi_login` replaces it until you change this value |
+| `VNOI_BROWSER` | Full path of a Chromium-based browser to use for the login window, instead of your default browser. It must support `--user-data-dir` |
 | `VNOI_ALLOW_CONTEST` | Codes of running contests where the tool may act, separated by commas (`*` for all) |
 | `VNOI_SUBMIT_DIR` | If set, only files inside this folder can be submitted |
 
 ## Safety
 
+- **Your login stays on your computer.** The login window uses a temporary browser profile that is deleted afterwards, so your other tabs and accounts are not touched. The page for pasting a cookie is served by your own computer, at a random address that stops working once you are done. Only the VNOI cookie is kept, in `~/.config/vnoi-mcp/session.json`, readable only by your user account. It is never shown to the assistant.
 - **No accidental double submissions.** If the connection drops while submitting, the tool looks for your code in your history instead of sending it again. If it can't tell, it says so.
 - **Only source files can be submitted**, so a stray path can't upload your `.env` or SSH keys.
 - **Actions are confirmed.** Joining, leaving and aborting are checked against the page afterwards.
@@ -221,8 +237,10 @@ Put these in `.env` for a local clone, or in the `env` block of your client's co
 
 | Message | What to do |
 |---|---|
-| `Chưa có VNOI_SESSION` | Add your cookie, see [Quick start](#1-copy-your-vnoi-session-cookie) |
-| `Chưa đăng nhập hoặc cookie hết hạn` | The cookie expired. Log in again and copy the new one |
+| `Chưa đăng nhập VNOI` | [Log in](#2-log-in) first |
+| `Chưa đăng nhập hoặc cookie hết hạn` | Your login expired. Log in again |
+| `Máy này không có màn hình để mở trình duyệt` | [Log in from a terminal](#logging-in-from-a-terminal) |
+| `VNOI không nhận cookie này` | Copy the whole `sessionid` value again, while logged in to VNOI |
 | `Không thấy danh sách bài của contest` | The contest hasn't started, or you haven't joined it |
 | `ĐÃ CHẶN, chưa nộp` | You are competing in a running contest, see [Contest rules](#contest-rules) |
 | `VẪN ĐANG CHẤM` | Still judging. Ask for the result again later; don't resubmit |
@@ -235,19 +253,25 @@ Put these in `.env` for a local clone, or in the `env` block of your client's co
 - VNOI has no public API for this, so the tool reads its web pages. A redesign can break it; please [open an issue](https://github.com/RMQuan/vnoi-mcp/issues) if that happens.
 - It can only see and do what your account can.
 - It uses one account at a time.
-- Features that need a login are tested against pages rebuilt from [VNOJ's source code](https://github.com/VNOI-Admin/OJ). The newer ones, especially the setter tools, have had little use on the live site so far.
+- Logging in, submission lists, results and source code have been checked on the live site. Submitting, contests and the setter tools are tested against pages rebuilt from [VNOJ's source code](https://github.com/VNOI-Admin/OJ), and have had little live use so far.
 
 ## Development
 
 ```bash
 uv run pytest               # offline: no cookie or network needed
 uv run mcp dev server.py    # try the tools in MCP Inspector
+
+# log in to a fake VNOI on your machine with a real, hidden browser
+VNOI_TEST_REAL_BROWSER=1 uv run pytest tests/test_real_browser.py
 ```
+
+GitHub Actions runs both kinds of tests on Linux, macOS and Windows.
 
 | File | Role |
 |---|---|
 | `server.py` | MCP tools and prompts |
-| `vnoi_session.py` | Settings, login, requests and error messages |
+| `vnoi_login.py`, `vnoi_login_page.py` | Logging in through the default browser |
+| `vnoi_session.py` | Settings, saved login, requests and error messages |
 | `vnoi_read_problem.py`, `vnoi_read_statement.py` | Problem lists, statements and editorials |
 | `vnoi_submit.py`, `vnoi_result.py`, `vnoi_history.py` | Submitting, results and submission lists |
 | `vnoi_contest.py` | Contest rules, joining and leaving |

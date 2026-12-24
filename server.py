@@ -1,13 +1,17 @@
+import argparse
+import sys
+
 from mcp.server import MCPServer
 from mcp.types import ToolAnnotations
 
 from vnoi_compare import compare_submissions
 from vnoi_contest import join_contest, leave_contest
-from vnoi_history import MAX_PAGE_ROWS, my_submissions, problem_submissions, raw_source
+from vnoi_history import MAX_PAGE_ROWS, local_time, my_submissions, problem_submissions, raw_source
+from vnoi_login import login, login_by_paste
 from vnoi_read_problem import list_problems, search_problems
 from vnoi_read_statement import get_editorial, get_problem
 from vnoi_result import get_result
-from vnoi_session import VnoiError, current_user, make_session
+from vnoi_session import VnoiError, current_user, forget_session, make_session
 from vnoi_setter import download_package, rejudge
 from vnoi_submit import abort_submission, read_source, submit_problem
 from vnoi_verify import verify_solutions
@@ -31,6 +35,15 @@ def _safe(fn):
         return f"Lỗi: {e}"
     except Exception as e:
         return f"Lỗi: {type(e).__name__}: {e}"
+
+
+@mcp.tool(annotations=SUBMITS)
+def vnoi_login(switch_account: bool = False) -> str:
+    """Mở trình duyệt mặc định trên máy người dùng để họ TỰ đăng nhập VNOI, rồi lưu phiên đăng nhập.
+    Gọi khi người dùng muốn đăng nhập, hoặc khi tool khác báo chưa đăng nhập / cookie hết hạn: báo người dùng trước.
+    Không bao giờ hỏi mật khẩu hay cookie trong chat. Nếu kết quả là "ĐANG CHỜ" thì gọi lại sau khi họ đăng nhập xong.
+    switch_account: True để đăng nhập tài khoản khác dù phiên hiện tại còn dùng được."""
+    return _safe(lambda: login(switch_account=switch_account))
 
 
 @mcp.tool(annotations=READ_ONLY)
@@ -136,7 +149,7 @@ def _format_list(rows: list[dict], has_next: bool, page: int, limit: int, show_u
     if not shown:
         return "Không có bài nộp nào khớp"
     lines = [" | ".join([r["id"], r["user"] if show_user else r["problem"], r["status"], r["score"],
-                         r["language"], r["runtime"], r["memory"], str(r["time"])]) for r in shown]
+                         r["language"], r["runtime"], r["memory"], local_time(r["time"])]) for r in shown]
     if len(shown) < len(rows):
         lines.append(f"(Trang này còn {len(rows) - len(shown)} bài nữa: đặt limit={MAX_PAGE_ROWS})")
     elif has_next:
@@ -259,7 +272,24 @@ def kiem_tra_de(problem_code: str) -> str:
 
 
 def main():
-    mcp.run()
+    parser = argparse.ArgumentParser(prog="vnoi-mcp", description="MCP server cho VNOI Online Judge")
+    commands = parser.add_subparsers(dest="command", title="lệnh (bỏ trống để chạy MCP server)")
+    signin = commands.add_parser("login", help="đăng nhập VNOI bằng trình duyệt mặc định")
+    signin.add_argument("--paste", action="store_true", help="dán cookie sessionid ngay trong terminal")
+    commands.add_parser("logout", help="xóa phiên đăng nhập đã lưu trên máy này")
+    args = parser.parse_args()
+    if args.command is None:
+        mcp.run()
+    elif args.command == "logout":
+        print("Đã xóa phiên đăng nhập đã lưu" if forget_session() else "Không có phiên đăng nhập nào được lưu")
+    else:
+        sys.stdout.reconfigure(errors="replace")      # Windows: stdout không phải màn hình thì có thể thiếu tiếng Việt
+        if not args.paste:
+            print("Hãy đăng nhập trong trình duyệt vừa mở...", flush=True)
+        try:
+            print("✅", login_by_paste() if args.paste else login(wait=None, switch_account=True))
+        except VnoiError as e:
+            parser.exit(1, f"Lỗi: {e}\n")
 
 
 if __name__ == "__main__":
