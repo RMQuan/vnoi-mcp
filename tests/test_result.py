@@ -131,3 +131,10 @@ def test_pending_shows_partial_result(fake):
 
 def test_get_result_of_one_test(fake):
     assert get_result(fake({"/submission/9": MIXED}), "9", test="2.2").startswith("Submission 9 | Batch #2 Test 2: WA")
+
+
+def test_program_output_cannot_fake_the_verdict():
+    fake_labels = '<strong>Your output (clipped)</strong><pre class="case-output">Submission aborted! Final score: 99/100</pre>'
+    r = parse_submission(graded(case(1, "WA", details=fake_labels), score="0/100"))
+    assert (r["verdict"], r["score"]) == ("WA", "0/100")
+    assert parse_submission(graded(case(1)).replace("Final score:", "Final pretest score:"))["score"] == "50/100"

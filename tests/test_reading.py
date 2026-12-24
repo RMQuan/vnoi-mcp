@@ -1,10 +1,15 @@
-import pytest
+from types import SimpleNamespace
 
+import pytest
+import requests
+from bs4 import BeautifulSoup
+
+import server
 import vnoi_session
 from vnoi_read_problem import list_problems, search_problems
 from pages import contest_page
-from vnoi_read_statement import get_editorial, get_problem, get_time_limit, parse_problem
-from vnoi_session import LOGIN_ERROR, VnoiError, current_user, fetch, make_session, url_for
+from vnoi_read_statement import get_editorial, get_problem, get_samples, get_time_limit, parse_problem, parse_samples
+from vnoi_session import LOGIN_ERROR, VnoiError, current_user, fetch, make_session, session_with, url_for
 
 
 def statement(body):
@@ -101,8 +106,119 @@ def test_cookie_is_reread_from_env_file():
         assert make_session().cookies.get("sessionid") == value
 
 
+REPLY = SimpleNamespace(headers={})
+REAL_SEND = requests.Session.send
+
+
 def test_every_request_has_timeout(monkeypatch):
     seen = {}
-    monkeypatch.setattr("requests.sessions.Session.request", lambda self, m, u, **kw: seen.update(kw))
+    monkeypatch.setattr("requests.sessions.Session.request", lambda self, m, u, **kw: seen.update(kw) or REPLY)
     make_session(login=False).get("https://oj.vnoi.info/")
     assert seen["timeout"] == vnoi_session.TIMEOUT
+
+
+# ---- cookie không được lọt ra ngoài
+
+def test_bad_cookie_is_never_shown(monkeypatch):
+    for value in ("SECRETSECRET\nx", "SECRETSECRET x", "SECRETSECRETé"):
+        monkeypatch.setenv("VNOI_SESSION", value)
+        out = server.vnoi_check_login()
+        assert "ký tự lạ" in out and "SECRET" not in out
+
+
+def test_unexpected_errors_hide_the_cookie(monkeypatch):
+    monkeypatch.setenv("VNOI_SESSION", "SECRETSECRET")
+
+    def fail(error):
+        def run():
+            raise error
+        return server._safe(run)
+    assert fail(ValueError("sessionid=SECRETSECRET hỏng")) == "Lỗi: ValueError: sessionid=*** hỏng"
+    assert "không trả lời kịp" in fail(requests.ReadTimeout("x")) and "Không kết nối" in fail(requests.ConnectionError("x"))
+
+
+@pytest.mark.parametrize("target, followed", [
+    ("/problem/abc", True), ("https://oj.vnoi.info/problem/abc", True), ("http://oj.vnoi.info/x", False),
+    ("https://sub.oj.vnoi.info/x", False), ("https://oj.vnoi.info.evil.example/x", False), ("//evil.example/x", False)])
+def test_redirects_never_carry_the_cookie_elsewhere(monkeypatch, target, followed):
+    sent = []
+
+    def send(self, request, **kwargs):
+        sent.append(request.url)
+        r = requests.Response()
+        r.url, r.request, r.raw, r._content = request.url, request, SimpleNamespace(), b"ok"
+        r.status_code = 302 if len(sent) == 1 else 200
+        if len(sent) == 1:
+            r.headers["Location"] = target
+        return r
+    monkeypatch.setattr("requests.sessions.Session.send", REAL_SEND)
+    monkeypatch.setattr("requests.adapters.HTTPAdapter.send", send)
+    monkeypatch.setattr("requests.cookies.extract_cookies_to_jar", lambda *args: None)
+    monkeypatch.setattr("requests.sessions.extract_cookies_to_jar", lambda *args: None)
+    s = session_with("SECRETSECRET")
+    if followed:
+        assert fetch(s, "https://oj.vnoi.info/a") == "ok" and len(sent) == 2
+    else:
+        with pytest.raises(VnoiError, match="chuyển hướng sang một trang ngoài"):
+            fetch(s, "https://oj.vnoi.info/a")
+        assert len(sent) == 1
+
+
+# ---- đề PDF
+
+PDF = ('<div class="problem-title"><h2>T</h2></div><div class="problem-info-entry"><span class="pi-name">Time limit:</span>'
+       '<span class="pi-value">2.0s</span></div><div class="content-description screen"><iframe></iframe>'
+       '<p>Tải đề <a href="/x.pdf">ở đây</a></p><object data="/x.pdf" type="application/pdf"></object>'
+       '<p>Đọc từ stdin.</p><hr><a class="button clarify" href="/problem/x/tickets/new">Request clarification</a>'
+       '<div class="clarifications-area">Thông báo</div></div>')
+
+
+def test_pdf_statement(fake):
+    md = parse_problem(PDF, "x")
+    assert "**Đề ở dạng PDF:** https://oj.vnoi.info/x.pdf" in md and "Đọc từ stdin." in md
+    assert "Request clarification" not in md and "Thông báo" in md
+    assert get_time_limit(fake({"/problem/x": PDF}), "x") == 2.0
+    with pytest.raises(VnoiError, match="dạng PDF"):
+        get_samples(fake({"/problem/x": PDF}), "x")
+    with pytest.raises(VnoiError, match="Không đọc được đề bài"):
+        parse_problem('<div class="problem-title"><h2>T</h2></div><div class="content-description"><hr></div>', "x")
+
+
+# ---- ví dụ
+
+def samples(body):
+    return parse_samples(BeautifulSoup(f"<div>{body}</div>", "html.parser").div)
+
+
+def test_samples_both_layouts():
+    flat = ("<h4>Input</h4><pre>n a b</pre><h4>Sample Input 1</h4><pre><code>1 2 \n\n3\n</code></pre>"
+            "<h4>Sample Output 1</h4><pre>6\n</pre><h4>Notes</h4><pre>1+2</pre>"
+            "<h4>Sample Input 2</h4><pre>4<br>5</pre><h4>Sample Output 2</h4><pre>9</pre>")
+    assert samples(flat) == ([{"input": "1 2 \n\n3\n", "output": "6\n"}, {"input": "4\n5", "output": "9"}], False)
+    nested = ("<h4>Ví dụ</h4><h5>Input</h5><pre>1</pre><h5>Output</h5><pre>2</pre><h5>Giải thích</h5><pre>x</pre>")
+    assert samples(nested) == ([{"input": "1", "output": "2"}], False)
+    assert samples("<h4>Input</h4><pre>n</pre>") == ([], False)
+
+
+@pytest.mark.parametrize("body", [
+    "<h4>Sample Input</h4><pre>1</pre>",
+    "<h4>Sample Output</h4><pre>1</pre>",
+    "<h4>Sample Input</h4><pre>1</pre><pre>2</pre><h4>Sample Output</h4><pre>3</pre>"])
+def test_samples_that_do_not_pair_up_are_flagged(body):
+    assert samples(body)[1]
+
+
+def test_get_samples_saves_exact_files(fake, html, tmp_path):
+    s = fake({"/problem/voi23_sdev": html("problem.html")})
+    out = get_samples(s, "voi23_sdev")
+    assert out.startswith("1 ví dụ của bài voi23_sdev. Bài đọc từ SDEV.INP") and "```\n2 10\n1 2 3 4\n2 1 4 3\n```" in out
+    for _ in range(2):                        # gọi lại thì không sao vì nội dung y hệt
+        assert str(tmp_path / "voi23_sdev_1.in") in get_samples(s, "voi23_sdev", str(tmp_path))
+    assert (tmp_path / "voi23_sdev_1.in").read_bytes() == b"2 10\n1 2 3 4\n2 1 4 3\n"
+    assert (tmp_path / "voi23_sdev_1.out").read_bytes() == b"6\n"
+    (tmp_path / "voi23_sdev_1.out").write_text("cua toi")
+    with pytest.raises(VnoiError, match="không ghi đè"):
+        get_samples(s, "voi23_sdev", str(tmp_path))
+    assert (tmp_path / "voi23_sdev_1.out").read_text() == "cua toi"
+    with pytest.raises(VnoiError, match="save_dir"):
+        get_samples(s, "voi23_sdev", "tuong/doi")

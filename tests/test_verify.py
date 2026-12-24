@@ -1,12 +1,19 @@
 """Nộp cả bộ lời giải: đối chiếu kỳ vọng, và không nộp trùng khi bị ngắt giữa chừng"""
 import json
+import os
+import subprocess
+import sys
+import threading
+import time
 
 import pytest
+import requests
 
 import vnoi_verify
-from pages import batch, case, graded, page
+from pages import batch, case, contest_page, graded, page, submit_form
 from vnoi_session import VnoiError
-from vnoi_verify import load_manifest, verify_solutions
+from vnoi_submit import UncertainSubmission
+from vnoi_verify import load_manifest, preview_solutions, verify_solutions
 
 GOOD = graded(batch(1, "50/50", case(1)), batch(2, "50/50", case(1)), score="100/100")
 SLOW = graded(batch(1, "50/50", case(1)), batch(2, "0/50", case(1, "TLE")))
@@ -28,7 +35,9 @@ def judge(monkeypatch, tmp_path, fake, html):
 
     class Judge:
         path, sent, lost = str(tmp_path / "s.toml"), [], None
-        session = fake({"/submission/101": GOOD, "/submission/102": SLOW, "/submission/103": SLOW,
+        manifest, state = tmp_path / "s.toml", tmp_path / "s.state.json"
+        session = fake({"/problem/abc/submit": submit_form(), "/user": '<a href="/submissions/user/me/">x</a>',
+                        "/submission/101": GOOD, "/submission/102": SLOW, "/submission/103": SLOW,
                         "/submission/104": GOOD, "/problem/abc": html("problem.html")})
 
         def submit(self, s, problem, code, language):
@@ -131,8 +140,142 @@ def test_state_file_content(judge, tmp_path):
     ('problem = "abc"\n[solutions]\n"std.cpp" = {language = "c"}', "chưa ghi verdict"),
     ('problem = "abc"\n[solutions]\n"thieu.cpp" = "AC"', "Không tìm thấy file"),
     ('problem = "abc"\n[solutions]\n"s.toml" = "AC"', "Chỉ nộp được file"),
+    ('problem = "abc"\n[solutions]\n"std.cpp" = "AC"\n"./std.cpp" = "AC"', "giống hệt nhau"),
 ])
 def test_bad_manifest(judge, tmp_path, text, message):
     (tmp_path / "s.toml").write_text(text)
     with pytest.raises(VnoiError, match=message):
         load_manifest(tmp_path / "s.toml")
+
+
+# ---- không nộp trùng
+
+def lose_the_reply(judge, monkeypatch):
+    def lost(s, problem, code, language):
+        judge.sent.append((code, language))
+        raise UncertainSubmission("KHÔNG RÕ")
+    monkeypatch.setattr(vnoi_verify, "submit_problem", lost)
+    with pytest.raises(VnoiError, match="Dừng ở std.cpp: KHÔNG RÕ"):
+        judge.run()
+    monkeypatch.setattr(vnoi_verify, "submit_problem", judge.submit)
+
+
+def test_unknown_submission_is_not_sent_again_right_away(judge, monkeypatch):
+    lose_the_reply(judge, monkeypatch)
+    with pytest.raises(VnoiError, match=r"chưa nộp lại để tránh trùng.*sau \d+ giây"):
+        judge.run()
+    assert len(judge.sent) == 1
+    judge.session.clock_skew = 61.0           # hơn một phút sau mà lịch sử vẫn không có: chắc chắn chưa tới nơi
+    judge.session.routes["/submission/104"] = SLOW
+    judge.session.routes["/submission/102"] = GOOD
+    judge.run()
+    assert [code for code, _ in judge.sent] == ["code std.cpp", "code std.cpp", "code brute.cpp", "code greedy.py"]
+
+
+def test_recovery_searches_the_same_language_and_skips_known_ids(judge, monkeypatch):
+    judge.run(wait=0)
+    seen = []
+    monkeypatch.setattr(vnoi_verify, "find_lost_submission", lambda s, *args: seen.append(args) or "102")
+    state = json.loads(judge.state.read_text())
+    digest = load_manifest(judge.manifest)[1][1].digest
+    state["solutions"]["brute.cpp"] = {"digest": digest, "started": 5.0}
+    judge.state.write_text(json.dumps(state))
+    judge.run(wait=0)
+    assert seen == [("abc", "code brute.cpp", "C++17", 5.0, {"101"})]
+
+
+@pytest.mark.parametrize("error", [VnoiError("từ chối"), requests.ConnectionError("x")])
+def test_refused_submission_can_be_retried_at_once(judge, monkeypatch, error):
+    def refuse(*args):
+        raise error
+    monkeypatch.setattr(vnoi_verify, "submit_problem", refuse)
+    with pytest.raises(type(error)):
+        judge.run()
+    monkeypatch.setattr(vnoi_verify, "submit_problem", judge.submit)
+    assert judge.run().startswith("Tất cả 3") and len(judge.sent) == 3
+
+
+def test_second_call_while_the_first_is_running(judge, monkeypatch):
+    inside, leave = threading.Event(), threading.Event()
+
+    def slow(*args):
+        inside.set()
+        leave.wait(20)
+        return judge.submit(*args)
+    monkeypatch.setattr(vnoi_verify, "submit_problem", slow)
+    first = threading.Thread(target=judge.run)
+    first.start()
+    inside.wait(20)
+    try:
+        for rerun in (False, True):
+            with pytest.raises(VnoiError, match="lượt kiểm tra khác"):
+                judge.run(rerun=rerun)
+    finally:
+        leave.set()
+        first.join(20)
+    assert len(judge.sent) == 3 and judge.run().startswith("Tất cả 3") and len(judge.sent) == 3
+
+
+def test_lock_works_between_processes_and_dies_with_them(judge, tmp_path):
+    code = ("import sys, time, pathlib, vnoi_verify\nwith vnoi_verify._only_one_run(pathlib.Path(sys.argv[1])):\n"
+            "    print('locked', flush=True)\n    time.sleep(60)")
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    other = subprocess.Popen([sys.executable, "-c", code, judge.path], stdout=subprocess.PIPE, text=True, cwd=root,
+                             env={**os.environ, "PYTHONPATH": root})
+    try:
+        assert other.stdout.readline().strip() == "locked"
+        with pytest.raises(VnoiError, match="lượt kiểm tra khác"):
+            judge.run()
+    finally:
+        other.kill()
+        other.communicate()
+    deadline = time.monotonic() + 10          # Windows có thể nhả khóa chậm một chút
+    while True:
+        try:
+            out = judge.run()
+            break
+        except VnoiError:
+            assert time.monotonic() < deadline
+    assert out.startswith("Tất cả 3")
+
+
+def test_state_file_leaves_other_files_alone(judge, tmp_path):
+    (tmp_path / "s.state.json.tmp").write_text("cua toi")
+    judge.run()
+    assert (tmp_path / "s.state.json.tmp").read_text() == "cua toi"
+    assert not [p for p in tmp_path.iterdir() if p.name.startswith(".s.state.json")]
+
+
+# ---- xem trước
+
+def test_preview_submits_nothing(judge, tmp_path):
+    out = preview_solutions(judge.session, judge.path)
+    assert out.startswith("CHƯA NỘP GÌ. Bài abc, tài khoản me: ") and "tối đa 3 submission thật cho 3 lời giải" in out
+    assert "- std.cpp | C++17 | mong đợi AC | nộp mới" in out
+    assert "- brute.cpp | C++17 | mong đợi B1 AC, B2 TLE hoặc MLE | nộp mới" in out
+    assert "- greedy.py | ✗ Bài này không nhận ngôn ngữ 'pypy3'" in out
+    assert not judge.sent and not judge.state.exists()
+    judge.run()
+    assert "tối đa 0 submission" in preview_solutions(judge.session, judge.path)
+    assert "dùng lại submission 101" in preview_solutions(judge.session, judge.path)
+    assert "tối đa 3 submission" in preview_solutions(judge.session, judge.path, rerun=True) and len(judge.sent) == 3
+
+
+def test_preview_warns_about_a_running_contest(judge):
+    judge.session.routes["/problem/abc/submit"] = submit_form("cup")
+    judge.session.routes["/contest/cup"] = contest_page("You have 1:00 remaining.")
+    with pytest.raises(VnoiError, match="ĐÃ CHẶN"):
+        preview_solutions(judge.session, judge.path)
+
+
+# ---- lời giải chỉ ghi kỳ vọng cho một phần
+
+@pytest.mark.parametrize("expect, role", [
+    ('"AC"', "đúng"), ('{expect = "AC", B1 = "AC"}', "đúng"), ('{B1 = "AC"}', "chưa rõ"), ('["AC", "TLE"]', "chưa rõ"),
+    ('{B1 = "AC", B2 = "TLE"}', "sai"), ('"!AC"', "sai")])
+def test_role(judge, tmp_path, expect, role):
+    (tmp_path / "s.toml").write_text(f'problem = "abc"\n[solutions]\n"std.cpp" = {expect}\n')
+    assert load_manifest(judge.manifest)[1][0].role == role
+    if role == "chưa rõ":
+        out = judge.run()
+        assert "| 101 (std.cpp) | chưa rõ | AC |" in out and "cần thêm test" not in out

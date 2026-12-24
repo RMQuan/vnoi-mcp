@@ -80,12 +80,12 @@ class LocalServer(ThreadingHTTPServer):
 
 
 class LoginPage:
-    """sign_in: nhận chuỗi người dùng dán, trả về username hoặc báo VnoiError.
+    """check: nhận chuỗi người dùng dán, trả về (cookie, username) hoặc báo VnoiError. Trang không tự lưu cookie.
     window: tên trình duyệt có thể mở cửa sổ riêng, None nếu không có."""
 
-    def __init__(self, sign_in: Callable[[str], str], window: str | None = None):
-        self.user: str | None = None          # vẫn là None khi xong nghĩa là người dùng chọn mở cửa sổ riêng
-        self._done, page = threading.Event(), self
+    def __init__(self, check: Callable[[str], tuple[str, str]], window: str | None = None):
+        self.login: tuple[str, str] | None = None         # vẫn là None khi xong nghĩa là người dùng chọn mở cửa sổ riêng
+        self._first, self._done, page = threading.Lock(), threading.Event(), self
         path = f"/{secrets.token_urlsafe(24)}"
 
         class Handler(BaseHTTPRequestHandler):
@@ -105,7 +105,12 @@ class LoginPage:
                 self.end_headers()
                 self.wfile.write(text.encode())
 
-            def _finish(self, title: str) -> None:
+            def _finish(self, title: str, login: tuple[str, str] | None = None) -> None:
+                """Chỉ người đến trước được tính: mở hai tab với hai tài khoản thì tab sau không đè lên tab trước"""
+                if not page._first.acquire(blocking=False):
+                    self._send(200, _page("Lần đăng nhập này đã kết thúc", "<p>Bạn có thể đóng tab này.</p>"))
+                    return
+                page.login = login
                 try:
                     self._send(200, _page(title, "<p>Bạn có thể đóng tab này.</p>"))
                 except OSError:               # người dùng đóng tab trước khi nhận xong: việc vẫn tính là đã xong
@@ -130,14 +135,13 @@ class LoginPage:
                     self._finish("Đang mở cửa sổ đăng nhập…")
                     return
                 try:
-                    user = sign_in(data.get("sessionid", [""])[0])
+                    login = check(data.get("sessionid", [""])[0])
                 except VnoiError as e:
                     self._send(200, _form(window, str(e)))
                 except requests.RequestException:
                     self._send(200, _form(window, "Không kết nối được tới VNOI, hãy thử lại"))
                 else:
-                    page.user = user
-                    self._finish(f"Đã đăng nhập: {escape(user)}")
+                    self._finish(f"Đã đăng nhập: {escape(login[1])}", login)
 
             def log_message(self, *args):
                 pass
@@ -148,8 +152,8 @@ class LoginPage:
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
 
     def wait(self, timeout: float) -> bool:
-        """False nếu hết giờ mà người dùng chưa làm gì xong"""
-        return self._done.wait(timeout)
+        """False nếu hết giờ mà người dùng chưa làm gì xong. Sau đó trang không nhận thêm ai nữa."""
+        return self._done.wait(timeout) or (not self._first.acquire(blocking=False) and self._done.wait(10))
 
     def close(self) -> None:
         self._server.shutdown()

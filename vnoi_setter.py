@@ -1,5 +1,9 @@
 """Thao tác dành cho người quản lý đề: chấm lại, tải bộ test"""
+import os
 import re
+import shutil
+import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -33,6 +37,20 @@ def rejudge(s: requests.Session, submission_id: str) -> str:
     return f"Đã yêu cầu chấm lại submission {sid} (kết quả cũ: {old}). Xem kết quả mới bằng vnoi_get_result."
 
 
+def _publish(partial: Path, target: Path) -> None:
+    """Đổi tên file tải xong, báo FileExistsError thay vì ghi đè. os.rename trên macOS/Linux thì ghi đè luôn."""
+    if sys.platform == "win32":
+        partial.rename(target)
+        return
+    try:
+        os.link(partial, target)
+    except FileExistsError:
+        raise
+    except OSError:                           # ổ exFAT, ổ mạng không có hard link
+        with target.open("xb") as out, partial.open("rb") as source:
+            shutil.copyfileobj(source, out)
+
+
 def download_package(s: requests.Session, problem_code: str, save_dir: str) -> str:
     """Tải <mã bài>_package.zip về save_dir, không giải nén và không ghi đè"""
     code = problem_code.strip()
@@ -53,10 +71,10 @@ def download_package(s: requests.Session, problem_code: str, save_dir: str) -> s
             raise VnoiError(f"Không có bài {code}, hoặc tài khoản này không phải tác giả/curator của bài")
         if r.status_code != 200 or "zip" not in r.headers.get("Content-Type", ""):
             raise VnoiError(f"VNOI không trả về file zip (HTTP {r.status_code})")
-        partial = target.with_name(target.name + ".part")
+        fd, name = tempfile.mkstemp(dir=folder, prefix=f".{target.name}-")
+        partial, size = Path(name), 0
         try:
-            size = 0
-            with partial.open("wb") as f:
+            with os.fdopen(fd, "wb") as f:
                 for chunk in r.iter_content(1 << 16):
                     size += len(chunk)
                     if size > MAX_PACKAGE_BYTES:
@@ -66,7 +84,9 @@ def download_package(s: requests.Session, problem_code: str, save_dir: str) -> s
                 raise VnoiError("File tải về bị hỏng, hãy thử lại")
             with zipfile.ZipFile(partial) as z:
                 names = z.namelist()
-            partial.rename(target)
+            _publish(partial, target)
+        except FileExistsError:
+            raise VnoiError(f"File {target} vừa xuất hiện trong lúc tải, tool không ghi đè. Hãy đổi thư mục.") from None
         finally:
             partial.unlink(missing_ok=True)
     problems = [n for n in names if n.endswith("_error.txt")]    # VNOJ ghi lỗi vào các file này

@@ -5,19 +5,26 @@ Tiến độ được ghi vào <manifest>.state.json ngay trước và sau mỗi
 giữa chừng thì lần gọi sau làm tiếp, không nộp trùng."""
 import hashlib
 import json
+import math
+import os
 import re
+import sys
 import time
 import tomllib
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 import requests
 
 from vnoi_compare import MAX_SUBMISSIONS, batch_status, compare, safe_time_limit
+from vnoi_contest import check_contest
 from vnoi_result import MAX_WAIT, SEVERITY, wait_graded
-from vnoi_session import VnoiError
-from vnoi_submit import find_lost_submission, read_source, submit_problem
+from vnoi_session import VnoiError, current_user, server_now, write_atomically
+from vnoi_submit import (UncertainSubmission, find_lost_submission, read_source, resolve_language, submit_form,
+                         submit_problem)
 
+SETTLE = 60                                   # số giây chờ trước khi tin rằng một lần nộp mất phản hồi đã không tới nơi
 NOT_AC = "!AC"
 VERDICTS = {*SEVERITY, "CE", "IE", "AB", NOT_AC}
 FAILED = set(SEVERITY) - {"AC", "SC"}         # "!AC" không tính CE/IE/AB: chúng không nói lên gì về test
@@ -31,8 +38,11 @@ class Solution:
     expect: dict[str, list[str]]              # "" = cả bài, "B1" = batch 1
 
     @property
-    def is_correct(self) -> bool:
-        return self.expect == {"": ["AC"]}
+    def role(self) -> str:
+        """Chỉ gọi là đúng khi cả bài phải AC, là sai khi có chỗ không được AC. Ghi mỗi {B1 = "AC"} thì chưa đủ để biết."""
+        if self.expect.get("") == ["AC"]:
+            return "đúng"
+        return "sai" if any("AC" not in wanted for wanted in self.expect.values()) else "chưa rõ"
 
     @property
     def digest(self) -> str:
@@ -73,8 +83,33 @@ def load_manifest(manifest: Path) -> tuple[str, list[Solution]]:
         code, default = read_source(str(manifest.parent / name))
         if not (language or default):
             raise VnoiError(f"{name}: không đoán được ngôn ngữ, hãy ghi thêm language")
-        solutions.append(Solution(name, code, language or default, expect))
+        solution = Solution(name, code, language or default, expect)
+        twin = next((other.name for other in solutions if other.digest == solution.digest), None)
+        if twin:
+            raise VnoiError(f"{twin} và {name} giống hệt nhau (cùng code, cùng ngôn ngữ). Hãy bỏ bớt một file.")
+        solutions.append(solution)
     return problem.strip(), solutions
+
+
+@contextmanager
+def _only_one_run(manifest: Path):
+    """Client hết giờ chờ thường gọi lại khi lượt trước vẫn chạy: hai lượt cùng nộp là nộp trùng.
+    Khóa ngay file manifest, hệ điều hành tự nhả khóa kể cả khi tool bị tắt ngang."""
+    with manifest.open("rb") as f:
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+                os.lseek(f.fileno(), 1 << 30, os.SEEK_SET)          # khóa ở xa cuối file để vẫn đọc được nội dung
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except (BlockingIOError, PermissionError):
+            raise VnoiError("Một lượt kiểm tra khác của manifest này đang chạy, chưa nộp gì thêm. "
+                            "Hãy chờ khoảng một phút rồi gọi lại với rerun=False.") from None
+        except OSError:                       # ổ mạng không hỗ trợ khóa: đành chạy không khóa
+            pass
+        yield
 
 
 class State:
@@ -97,23 +132,42 @@ class State:
 
     def put(self, sol: Solution, **values) -> None:
         self.entries[sol.name] = {"digest": sol.digest, **values}
-        temp = self.path.with_name(self.path.name + ".tmp")
-        temp.write_text(json.dumps({"problem": self.problem, "solutions": self.entries}, indent=2), encoding="utf-8")
-        temp.replace(self.path)
+        self._save()
+
+    def drop(self, sol: Solution) -> None:
+        self.entries.pop(sol.name, None)
+        self._save()
+
+    def _save(self) -> None:
+        write_atomically(self.path, json.dumps({"problem": self.problem, "solutions": self.entries}, indent=2))
+
+    def ids_of_others(self, sol: Solution) -> set[str]:
+        return {entry["id"] for name, entry in self.entries.items() if name != sol.name and entry.get("id")}
 
 
 def _submit_once(s: requests.Session, problem: str, sol: Solution, state: State) -> str:
     """Nộp một lời giải, hoặc lấy lại ID nếu lần gọi trước đã nộp mà bị ngắt trước khi ghi ID"""
     entry = state.get(sol)
-    sid = entry.get("id")
-    if sid is None and "started" in entry:
-        sid = find_lost_submission(s, problem, sol.code, entry["started"])
+    if entry.get("id"):
+        return entry["id"]
+    sid = None
+    if "started" in entry:
+        language = resolve_language(submit_form(s, problem), sol.language)[1]
+        sid = find_lost_submission(s, problem, sol.code, language, entry["started"], state.ids_of_others(sol))
+        left = SETTLE - (server_now(s) - entry["started"])
+        if sid is None and left > 0:          # VNOI có thể vẫn đang xử lý lần nộp trước
+            raise VnoiError("chưa rõ lần nộp trước có tới VNOI không, nên chưa nộp lại để tránh trùng. "
+                            f"Hãy gọi lại với rerun=False sau {math.ceil(left)} giây.")
     if sid is None:
-        started = time.time()
-        state.put(sol, started=started)
-        sid = submit_problem(s, problem, sol.code, sol.language)
-    if entry.get("id") is None:
-        state.put(sol, started=state.get(sol).get("started"), id=sid)
+        state.put(sol, started=server_now(s))
+        try:
+            sid = submit_problem(s, problem, sol.code, sol.language)
+        except UncertainSubmission:
+            raise
+        except (VnoiError, requests.RequestException):
+            state.drop(sol)                   # chắc chắn chưa nộp, nên lần sau không phải dò tìm
+            raise
+    state.put(sol, id=sid)
     return sid
 
 
@@ -135,31 +189,61 @@ def mismatches(sol: Solution, result: dict) -> list[str]:
     return out
 
 
+def _open_state(manifest: Path, problem: str, fresh: bool) -> State:
+    return State(manifest.with_name(manifest.stem + ".state.json"), problem, fresh)
+
+
+def preview_solutions(s: requests.Session, manifest_path: str, rerun: bool = False) -> str:
+    """Những gì verify_solutions sẽ làm, mà không nộp gì"""
+    manifest = Path(manifest_path).expanduser()
+    problem, solutions = load_manifest(manifest)
+    state, form = _open_state(manifest, problem, fresh=rerun), submit_form(s, problem)
+    check_contest(s, form)
+    lines, new = [], 0
+    for sol in solutions:
+        entry = state.get(sol)
+        try:
+            language = resolve_language(form, sol.language)[1]
+        except VnoiError as e:
+            language = f"✗ {e}"
+        if entry.get("id"):
+            plan = f"dùng lại submission {entry['id']}, không nộp"
+        else:
+            new += 1
+            plan = "tìm lại lần nộp trước, không thấy mới nộp" if "started" in entry else "nộp mới"
+        wanted = ", ".join(f"{key + ' ' if key else ''}{' hoặc '.join(v)}" for key, v in sol.expect.items())
+        lines.append(f"- {sol.name} | {language} | mong đợi {wanted} | {plan}")
+    return (f"CHƯA NỘP GÌ. Bài {problem}, tài khoản {current_user(s)}: vnoi_verify_solutions sẽ tạo tối đa {new} submission "
+            f"thật cho {len(solutions)} lời giải.\n" + "\n".join(lines))
+
+
 def verify_solutions(s: requests.Session, manifest_path: str, rerun: bool = False, wait: int = 45) -> str:
     manifest = Path(manifest_path).expanduser()
     problem, solutions = load_manifest(manifest)
-    state = State(manifest.with_name(manifest.stem + ".state.json"), problem, fresh=rerun)
     deadline = time.monotonic() + max(0, min(wait, MAX_WAIT))
 
-    done: dict[str, tuple[Solution, dict]] = {}
+    done: list[tuple[Solution, str, dict]] = []
     waiting = ""
-    worked = False                            # mỗi lần gọi phải tiến được ít nhất một bước, kể cả wait=0
-    for sol in solutions:
-        if worked and time.monotonic() >= deadline:
-            break
-        worked = worked or state.get(sol).get("id") is None
-        try:
-            sid = _submit_once(s, problem, sol, state)
-        except VnoiError as e:
-            raise VnoiError(f"Dừng ở {sol.name}: {e}\n(Đã xong {len(done)}/{len(solutions)} lời giải, tiến độ đã được lưu.)") from e
-        result = wait_graded(s, sid, deadline - time.monotonic())
-        if result["grading"]:
-            waiting = f" Đang chấm {sol.name} (submission {sid})."
-            break
-        done[sid] = (sol, result)
+    with _only_one_run(manifest):
+        state = _open_state(manifest, problem, fresh=rerun)
+        worked = False                        # mỗi lần gọi phải tiến được ít nhất một bước, kể cả wait=0
+        for sol in solutions:
+            if worked and time.monotonic() >= deadline:
+                break
+            worked = worked or state.get(sol).get("id") is None
+            try:
+                sid = _submit_once(s, problem, sol, state)
+            except VnoiError as e:
+                raise VnoiError(f"Dừng ở {sol.name}: {e}\n(Đã xong {len(done)}/{len(solutions)} lời giải, "
+                                "tiến độ đã được lưu.)") from e
+            result = wait_graded(s, sid, deadline - time.monotonic())
+            if result["grading"]:
+                waiting = f" Đang chấm {sol.name} (submission {sid})."
+                break
+            done.append((sol, sid, result))
 
     lines, bad = [], 0
-    for sid, (sol, result) in done.items():
+    for sol, sid, result in done:
         wrong = mismatches(sol, result)
         bad += bool(wrong)
         lines.append(f"✗ {sol.name} ({sid}): {'; '.join(wrong)}" if wrong else f"✓ {sol.name} ({sid}): {result['verdict']}")
@@ -167,8 +251,7 @@ def verify_solutions(s: requests.Session, manifest_path: str, rerun: bool = Fals
         return "\n".join([f"CHƯA XONG: {len(done)}/{len(solutions)} lời giải.{waiting} "
                           "Hãy gọi lại vnoi_verify_solutions với cùng manifest_path và rerun=False để làm tiếp.", *lines])
 
-    table = compare({i: r for i, (sol, r) in done.items() if sol.is_correct},
-                    {i: r for i, (sol, r) in done.items() if not sol.is_correct},
-                    safe_time_limit(s, problem), {i: sol.name for i, (sol, _) in done.items()})
+    table = compare({sid: (sol.role, result) for sol, sid, result in done}, safe_time_limit(s, problem),
+                    {sid: sol.name for sol, sid, _ in done})
     head = f"{bad}/{len(solutions)} lời giải KHÔNG khớp kỳ vọng" if bad else f"Tất cả {len(solutions)} lời giải khớp kỳ vọng"
     return "\n".join([head, *lines, "", table])

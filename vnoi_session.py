@@ -2,6 +2,10 @@ import hashlib
 import json
 import os
 import re
+import tempfile
+import time
+from contextlib import suppress
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import quote, urljoin, urlparse
 
@@ -28,10 +32,25 @@ class VnoiError(RuntimeError):
 
 
 class _Session(requests.Session):
-    """requests mặc định chờ vô hạn, nên gắn sẵn timeout cho mọi request"""
+    """requests, thêm: timeout sẵn, không mang cookie ra khỏi VNOI, và biết đồng hồ của VNOI lệch bao nhiêu"""
+    clock_skew = 0.0                          # giờ VNOI trừ giờ máy này, tính bằng giây
+
     def request(self, method, url, **kwargs):
-        kwargs.setdefault("timeout", TIMEOUT)
-        return super().request(method, url, **kwargs)
+        kwargs.setdefault("timeout", TIMEOUT) # mặc định của requests là chờ vô hạn
+        r = super().request(method, url, **kwargs)
+        with suppress(KeyError, ValueError):
+            self.clock_skew = parsedate_to_datetime(r.headers["Date"]).timestamp() - time.time()
+        return r
+
+    def get_redirect_target(self, resp):
+        """Chỉ đi theo chuyển hướng trong đúng https://oj.vnoi.info, vì request kế tiếp mang theo cookie"""
+        target = super().get_redirect_target(resp)
+        return target if target and urljoin(resp.url, target).startswith(f"{BASE_URL}/") else None
+
+
+def server_now(s: requests.Session) -> float:
+    """Giờ hiện tại theo đồng hồ của VNOI, để so được với giờ nộp ghi trong lịch sử"""
+    return time.time() + s.clock_skew
 
 
 def setting(name: str) -> str:
@@ -44,15 +63,23 @@ def _fingerprint(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+def write_atomically(path: Path, text: str) -> None:
+    """Ghi file mà người đọc chỉ thấy bản cũ hoặc bản mới, không thấy bản dở dang. Chỉ chủ máy đọc được."""
+    fd, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}-")       # tên riêng cho mỗi lần ghi, quyền 0600
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(temp, path)
+    except BaseException:
+        os.unlink(temp)
+        raise
+
+
 def save_session(cookie: str) -> None:
     """Lưu cookie vào file chỉ chủ máy đọc được.
     Ghi kèm dấu vân tay của VNOI_SESSION lúc này, để biết sau đó người dùng có tự đổi nó không."""
     SESSION_FILE.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    temp = SESSION_FILE.with_suffix(".tmp")
-    temp.unlink(missing_ok=True)
-    with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
-        json.dump({"session": cookie, "replaces": _fingerprint(setting("VNOI_SESSION"))}, f)
-    temp.replace(SESSION_FILE)
+    write_atomically(SESSION_FILE, json.dumps({"session": cookie, "replaces": _fingerprint(setting("VNOI_SESSION"))}))
 
 
 def forget_session() -> bool:
@@ -83,7 +110,17 @@ def make_session(login: bool = True) -> requests.Session:
     return session_with(cookie)
 
 
+def hide_cookie(text: str) -> str:
+    """Che cookie trước khi đưa một thông báo lỗi lạ cho model"""
+    cookie = session_cookie()
+    return text.replace(cookie, "***") if cookie else text
+
+
 def session_with(cookie: str) -> requests.Session:
+    # Có ký tự lạ (xuống dòng, dấu tiếng Việt) thì requests báo lỗi kèm nguyên giá trị cookie, nên phải chặn trước
+    if cookie and not re.fullmatch(r"[\w:.-]+", cookie, re.ASCII):
+        raise VnoiError("Cookie VNOI_SESSION có ký tự lạ (dấu cách, xuống dòng...). Hãy copy lại đúng giá trị sessionid, "
+                        "hoặc xóa VNOI_SESSION rồi gọi vnoi_login")
     s = _Session()                            # giữ cookie và header cho mọi request
     if cookie:
         s.cookies.set("sessionid", cookie, domain=DOMAIN)
@@ -129,6 +166,8 @@ def fetch(s: requests.Session, url: str, **kwargs) -> str:
     r.encoding = "utf-8"                      # trang mã nguồn thô không ghi bảng mã, requests sẽ đoán sai
     if is_login_url(r.url):                   # trang login trả về 200 nên phải kiểm tra riêng
         raise VnoiError(LOGIN_ERROR)
+    if 300 <= r.status_code < 400:
+        raise VnoiError("VNOI chuyển hướng sang một trang ngoài oj.vnoi.info nên tool không đi theo", r.status_code)
     if r.status_code >= 400:
         msg = f"VNOI trả về HTTP {r.status_code}: {page_message(r.text)}"
         if logged_out(BeautifulSoup(r.text, "html.parser")):

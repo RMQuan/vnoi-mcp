@@ -5,6 +5,7 @@ import queue
 import re
 import stat
 import sys
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlencode, urlsplit
@@ -153,6 +154,62 @@ def test_closing_the_tab_right_after_sending_still_counts(page, monkeypatch):
     with pytest.raises((OSError, http.client.HTTPException)):
         send(url, {"sessionid": "real"})
     assert vnoi_login.login(wait=20) == "Đã đăng nhập VNOI với tài khoản me"
+
+
+def test_only_the_first_tab_counts():
+    slow, checking = threading.Event(), threading.Event()
+
+    def check(pasted):
+        if pasted == "alice":
+            checking.set()
+            slow.wait(20)
+        return pasted, pasted
+    page, late = vnoi_login_page.LoginPage(check), []
+    tab = threading.Thread(target=lambda: late.append(send(page.url, {"sessionid": "alice"})[1]))
+    tab.start()
+    checking.wait(20)
+    assert "Đã đăng nhập: bob" in send(page.url, {"sessionid": "bob"})[1]
+    assert page.wait(0)
+    slow.set()
+    tab.join(20)
+    page.close()
+    assert "đã kết thúc" in late[0] and page.login == ("bob", "bob")
+
+
+def test_nobody_gets_in_after_the_time_is_up():
+    page = vnoi_login_page.LoginPage(lambda pasted: (pasted, pasted))
+    assert not page.wait(0)
+    assert "đã kết thúc" in send(page.url, {"sessionid": "bob"})[1] and page.login is None
+    page.close()
+
+
+def test_vnoi_being_down_ends_the_wait_with_the_real_reason(browser, monkeypatch):
+    launches = browser("real")
+
+    def down(s):
+        raise VnoiError("VNOI trả về HTTP 502: Bad gateway", 502)
+    monkeypatch.setattr(vnoi_login, "current_user", down)
+    with pytest.raises(VnoiError, match="VNOI đang có sự cố: VNOI trả về HTTP 502"):
+        vnoi_login.login(wait=20, switch_account=True)
+    assert session_cookie() == "" and not profile_of(launches()[0]).exists()
+
+
+def test_logins_at_the_same_time_do_not_break_each_other():
+    errors = []
+
+    def save(name):
+        try:
+            for _ in range(30):
+                save_session(name)
+        except OSError as e:
+            errors.append(e)
+    threads = [threading.Thread(target=save, args=(name,)) for name in ("a", "b", "c")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors or sys.platform == "win32"      # Windows có thể từ chối thay file đang được thay
+    assert session_cookie() in ("a", "b", "c") and len(list(vnoi_session.SESSION_FILE.parent.iterdir())) == 1
 
 
 def test_page_opens_without_a_name_lookup(page, monkeypatch):
@@ -336,7 +393,7 @@ def test_vnoi_being_down_is_not_blamed_on_the_cookie(monkeypatch):
         raise VnoiError("VNOI trả về HTTP 502", 502)
     monkeypatch.setattr(vnoi_login, "current_user", down)
     with pytest.raises(VnoiError, match="502"):
-        vnoi_login._sign_in_with("a" * 32)
+        vnoi_login._check_pasted("a" * 32)
 
 
 def test_paste_is_checked_before_saving(monkeypatch):

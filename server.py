@@ -1,6 +1,7 @@
 import argparse
 import sys
 
+import requests
 from mcp.server import MCPServer
 from mcp.types import ToolAnnotations
 
@@ -9,12 +10,12 @@ from vnoi_contest import join_contest, leave_contest
 from vnoi_history import MAX_PAGE_ROWS, local_time, my_submissions, problem_submissions, raw_source
 from vnoi_login import login, login_by_paste
 from vnoi_read_problem import list_problems, search_problems
-from vnoi_read_statement import get_editorial, get_problem
+from vnoi_read_statement import get_editorial, get_problem, get_samples
 from vnoi_result import get_result
-from vnoi_session import VnoiError, current_user, forget_session, make_session
+from vnoi_session import VnoiError, current_user, forget_session, hide_cookie, make_session
 from vnoi_setter import download_package, rejudge
 from vnoi_submit import abort_submission, read_source, submit_problem
-from vnoi_verify import verify_solutions
+from vnoi_verify import preview_solutions, verify_solutions
 
 mcp = MCPServer("vnoi", instructions=(
     "Công cụ đọc đề, nộp bài và xem kết quả trên VNOI Online Judge. "
@@ -27,6 +28,15 @@ SUBMITS = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempote
 DESTRUCTIVE = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=True)
 
 
+def _explain(e: Exception) -> str:
+    """Lỗi ngoài dự kiến, viết cho model đọc và không để lộ cookie"""
+    if isinstance(e, requests.Timeout):
+        return "VNOI không trả lời kịp, hãy thử lại sau"
+    if isinstance(e, requests.ConnectionError):
+        return "Không kết nối được tới VNOI, hãy kiểm tra mạng"
+    return hide_cookie(f"{type(e).__name__}: {e}")
+
+
 def _safe(fn):
     """Chạy hàm, nếu lỗi thì trả về nội dung lỗi để model đọc được"""
     try:
@@ -34,7 +44,7 @@ def _safe(fn):
     except VnoiError as e:
         return f"Lỗi: {e}"
     except Exception as e:
-        return f"Lỗi: {type(e).__name__}: {e}"
+        return f"Lỗi: {_explain(e)}"
 
 
 @mcp.tool(annotations=SUBMITS)
@@ -87,6 +97,14 @@ def vnoi_get_problem(problem_code: str) -> str:
     return _safe(lambda: DATA_NOTE + get_problem(make_session(login=False), problem_code))
 
 
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True))
+def vnoi_get_samples(problem_code: str, save_dir: str = "") -> str:
+    """Tách riêng các ví dụ (input, output) của đề, đúng từng ký tự. Dùng để chạy thử code trên máy TRƯỚC khi nộp.
+    problem_code: mã bài. save_dir: để trống thì chỉ trả về nội dung; truyền đường dẫn tuyệt đối tới một thư mục đã có
+    thì lưu thành <mã bài>_1.in, <mã bài>_1.out... (không ghi đè file khác nội dung)."""
+    return _safe(lambda: DATA_NOTE + get_samples(make_session(login=False), problem_code, save_dir))
+
+
 @mcp.tool(annotations=READ_ONLY)
 def vnoi_get_editorial(problem_code: str) -> str:
     """Đọc lời giải (editorial) của một bài. Làm lộ lời giải, nên chỉ gọi khi người dùng yêu cầu.
@@ -120,7 +138,7 @@ def vnoi_submit(problem_code: str, code: str = "", file_path: str = "", language
         try:
             return get_result(s, sid, wait=wait_seconds)
         except Exception as e:
-            return (f"Submission {sid}: đã nộp thành công nhưng chưa đọc được kết quả ({type(e).__name__}: {e}). "
+            return (f"Submission {sid}: đã nộp thành công nhưng chưa đọc được kết quả ({_explain(e)}). "
                     f"KHÔNG nộp lại, hãy gọi vnoi_get_result với ID {sid}.")
     return _safe(run)
 
@@ -215,10 +233,18 @@ def vnoi_compare_submissions(correct_ids: list[str], wrong_ids: list[str]) -> st
     return _safe(lambda: compare_submissions(make_session(), correct_ids, wrong_ids))
 
 
+@mcp.tool(annotations=READ_ONLY)
+def vnoi_preview_solutions(manifest_path: str, rerun: bool = False) -> str:
+    """Xem trước vnoi_verify_solutions sẽ làm gì mà KHÔNG nộp: tài khoản, bài, ngôn ngữ, verdict mong đợi của từng lời giải,
+    bài nào được dùng lại và sẽ có bao nhiêu submission thật. manifest_path, rerun: như của vnoi_verify_solutions."""
+    return _safe(lambda: preview_solutions(make_session(), manifest_path, rerun))
+
+
 @mcp.tool(annotations=SUBMITS)
 def vnoi_verify_solutions(manifest_path: str, rerun: bool = False, wait_seconds: int = 45) -> str:
     """Dành cho người ra đề: nộp lần lượt cả bộ lời giải rồi so verdict với kỳ vọng. Mỗi lời giải là một submission thật.
-    Tiến độ được lưu cạnh manifest, nên nếu kết quả báo CHƯA XONG thì gọi lại y hệt để làm tiếp, không bị nộp trùng.
+    Tiến độ được lưu cạnh manifest, nên nếu kết quả báo CHƯA XONG thì gọi lại với rerun=False để làm tiếp, không bị nộp trùng.
+    Trước lần đầu, gọi vnoi_preview_solutions để người dùng biết sẽ nộp bao nhiêu bài.
     manifest_path: đường dẫn tuyệt đối tới file .toml, ví dụ:
         problem = "abc"
         [solutions]
@@ -227,7 +253,7 @@ def vnoi_verify_solutions(manifest_path: str, rerun: bool = False, wait_seconds:
         "greedy.cpp" = "!AC"
         "slow.py" = {expect = ["TLE", "MLE"], language = "pypy3"}
     ("!AC" = sai kiểu gì cũng được; B1, B2 = kỳ vọng cho từng batch; đường dẫn tính từ thư mục chứa manifest)
-    rerun: True thì nộp lại tất cả từ đầu, dùng sau khi sửa test. Khi gọi lại để làm tiếp thì để False.
+    rerun: True thì BỎ tiến độ cũ và nộp lại tất cả, chỉ dùng một lần ngay sau khi sửa test.
     wait_seconds: mỗi lần gọi chạy khoảng bao nhiêu giây (0-300)."""
     return _safe(lambda: verify_solutions(make_session(), manifest_path, rerun, wait_seconds))
 
@@ -252,8 +278,9 @@ def giai_bai(problem_code: str) -> str:
     """Giải một bài trên VNOI: đọc đề, viết code, nộp, sửa tới khi AC"""
     return f"""Hãy giải bài {problem_code} trên VNOI.
 1. Đọc đề bằng vnoi_get_problem. Chú ý giới hạn, subtask và việc đọc/ghi bằng file hay stdin/stdout.
-2. Nêu ngắn gọn thuật toán và độ phức tạp, tự kiểm tra với test mẫu và các trường hợp biên.
-3. Lưu code ra file rồi nộp bằng vnoi_submit với file_path.
+2. Nêu ngắn gọn thuật toán và độ phức tạp.
+3. Lưu code ra file. Nếu chạy được code trên máy thì lấy ví dụ bằng vnoi_get_samples (có save_dir), chạy thử cả các
+   trường hợp biên. Đúng hết rồi mới nộp bằng vnoi_submit với file_path.
 4. Nếu sai, dựa vào verdict và test sai đầu tiên để tìm nguyên nhân rồi mới nộp lại. Không nộp thử hú họa.
 5. Dừng và báo lại nếu sau 5 lần nộp vẫn chưa AC, hoặc nếu tool báo đang ở trong contest."""
 
@@ -266,8 +293,8 @@ def kiem_tra_de(problem_code: str) -> str:
 2. Viết một lời giải đúng, một lời giải trâu, và 2-3 lời giải sai mà thí sinh dễ mắc (tham lam, tràn số,
    quên trường hợp biên). Nói rõ vì sao mỗi lời giải sai là sai, kèm một test nhỏ làm nó sai.
 3. Lưu các lời giải vào một thư mục cùng file solutions.toml ghi verdict kỳ vọng (xem mô tả vnoi_verify_solutions).
-4. Hỏi người dùng trước khi nộp, vì mỗi lời giải là một submission thật. Sau đó gọi vnoi_verify_solutions,
-   gọi lại tới khi xong.
+4. Gọi vnoi_preview_solutions, cho người dùng xem và hỏi trước khi nộp, vì mỗi lời giải là một submission thật.
+   Sau đó gọi vnoi_verify_solutions, gọi lại với rerun=False tới khi xong.
 5. Tổng kết: đề cần sửa gì, cần thêm test nào, time limit có hợp lý không."""
 
 

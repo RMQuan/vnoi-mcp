@@ -1,5 +1,6 @@
 import re
 import time
+from collections.abc import Collection
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
@@ -11,7 +12,7 @@ from vnoi_contest import check_contest
 from vnoi_history import my_submissions, normalize_language, raw_source
 from vnoi_result import parse_submission
 from vnoi_session import (BASE_URL, DOMAIN, LOGIN_ERROR, VnoiError, check_id, csrf_token, fetch,
-                          is_login_url, page_message, post_action, setting, url_for)
+                          is_login_url, page_message, post_action, server_now, setting, url_for)
 
 LANGUAGES = {                                 # tên viết gọn → ID trên VNOJ
     "c": "5", "cpp": "4", "cpp17": "4", "cpp20": "14", "cpp23": "23",
@@ -22,6 +23,11 @@ LANGUAGES = {                                 # tên viết gọn → ID trên V
 EXTENSIONS = {".cpp": "cpp17", ".cc": "cpp17", ".cxx": "cpp17", ".c": "c", ".py": "python3",
               ".java": "java", ".rs": "rust", ".pas": "", ".go": "", ".kt": ""}
 MAX_SOURCE_BYTES = 1_000_000
+CLOCK_SLACK = 2                               # giờ của VNOI chỉ đọc được chính xác tới giây
+
+
+class UncertainSubmission(VnoiError):
+    """Không biết VNOI đã nhận bài hay chưa. Mọi lỗi khác của submit_problem đều nghĩa là chắc chắn chưa nộp."""
 
 
 def read_source(file_path: str) -> tuple[str, str]:
@@ -43,8 +49,8 @@ def read_source(file_path: str) -> tuple[str, str]:
     return path.read_text(encoding="utf-8"), EXTENSIONS[path.suffix.lower()]
 
 
-def resolve_language(soup: BeautifulSoup, language: str) -> str:
-    """Đổi tên ngôn ngữ ("cpp17", "C++17", "4") thành ID, đối chiếu với danh sách trong form nộp"""
+def resolve_language(soup: BeautifulSoup, language: str) -> tuple[str, str]:
+    """Đổi tên ngôn ngữ ("cpp17", "C++17", "4") thành (ID, tên trên VNOI), đối chiếu với danh sách trong form nộp"""
     options = {o["value"]: o.get_text(strip=True)
                for o in soup.select("select[name=language] option[value]") if o["value"]}
     key = normalize_language(language)
@@ -54,7 +60,7 @@ def resolve_language(soup: BeautifulSoup, language: str) -> str:
     if lang_id is None or (options and lang_id not in options):
         allowed = ", ".join(f"{name} (ID {i})" for i, name in options.items())
         raise VnoiError(f"Bài này không nhận ngôn ngữ {language!r}. Các lựa chọn: {allowed or 'không đọc được'}")
-    return lang_id
+    return lang_id, options.get(lang_id, language)
 
 
 def _same_code(a: str, b: str) -> bool:
@@ -63,31 +69,39 @@ def _same_code(a: str, b: str) -> bool:
     return lines(a) == lines(b)
 
 
-def find_lost_submission(s: requests.Session, problem_id: str, code: str, since: float) -> str | None:
-    """Tìm bài vừa nộp khi mất phản hồi: cùng mã nguồn và nộp sau thời điểm `since`.
-    Không lấy bừa bài mới nhất, vì đó có thể là một lần nộp khác."""
-    for sub in my_submissions(s, problem_id)[0][:5]:
-        if not sub["time"] or datetime.fromisoformat(sub["time"]).timestamp() < since - 120:
-            continue                          # trừ 120s phòng khi đồng hồ máy bị lệch
-        if _same_code(raw_source(s, sub["id"]), code):
+def find_lost_submission(s: requests.Session, problem_id: str, code: str, language: str, since: float,
+                         skip: Collection[str] = ()) -> str | None:
+    """Tìm bài vừa nộp khi mất phản hồi: cùng mã nguồn, cùng ngôn ngữ và nộp sau thời điểm `since` (giờ của VNOI).
+    Không lấy bừa bài mới nhất, vì đó có thể là một lần nộp khác. skip: các ID đã biết là của bài khác.
+    None nghĩa là chắc chắn không có trong lịch sử; không xem hết được thì báo lỗi."""
+    rows, more = my_submissions(s, problem_id, language=language)
+    recent = [r for r in rows if r["time"] and datetime.fromisoformat(r["time"]).timestamp() >= since - CLOCK_SLACK]
+    for sub in reversed(recent):              # cũ trước, vì bài cần tìm được nộp ngay sau `since`
+        if sub["id"] not in skip and _same_code(raw_source(s, sub["id"]), code):
             return sub["id"]
+    if more and len(recent) == len(rows):
+        raise VnoiError("có quá nhiều bài nộp sau đó nên không xem hết được")
     return None
 
 
-def _recover(s: requests.Session, problem_id: str, code: str, since: float, reason: str) -> str:
+def _recover(s: requests.Session, problem_id: str, code: str, language: str, since: float, reason: str) -> str:
     """POST không rõ kết quả: tìm lại ID, không thấy thì báo rõ là CHƯA BIẾT đã nộp hay chưa"""
     note = "chưa thấy bài này trong lịch sử nộp"
     for delay in (2, 5):
         time.sleep(delay)
         try:
-            sid = find_lost_submission(s, problem_id, code, since)
+            sid = find_lost_submission(s, problem_id, code, language, since)
         except (requests.RequestException, VnoiError) as e:
             note = f"không kiểm tra được lịch sử nộp ({type(e).__name__})"
             continue
         if sid:
             return sid
-    raise VnoiError(f"KHÔNG RÕ bài đã được nộp hay chưa ({reason}; {note}). "
-                    f"ĐỪNG nộp lại ngay, hãy gọi vnoi_my_submissions với bài {problem_id} để kiểm tra trước.")
+    raise UncertainSubmission(f"KHÔNG RÕ bài đã được nộp hay chưa ({reason}; {note}). "
+                              f"ĐỪNG nộp lại ngay, hãy gọi vnoi_my_submissions với bài {problem_id} để kiểm tra trước.")
+
+
+def submit_form(s: requests.Session, problem_id: str) -> BeautifulSoup:
+    return BeautifulSoup(fetch(s, url_for("problem", problem_id, "submit")), "html.parser")
 
 
 def submit_problem(s: requests.Session, problem_id: str, code: str, language: str = "cpp17") -> str:
@@ -95,12 +109,12 @@ def submit_problem(s: requests.Session, problem_id: str, code: str, language: st
     if not code.strip():
         raise VnoiError("Mã nguồn đang trống")
     url = url_for("problem", problem_id, "submit")
-    soup = BeautifulSoup(fetch(s, url), "html.parser")
+    soup = submit_form(s, problem_id)
     check_contest(s, soup)
-    lang_id = resolve_language(soup, language)
+    lang_id, lang_name = resolve_language(soup, language)
     token = csrf_token(soup)
 
-    started = time.time()
+    started = server_now(s)
     try:
         r = s.post(
             url,
@@ -110,9 +124,9 @@ def submit_problem(s: requests.Session, problem_id: str, code: str, language: st
             allow_redirects=False,
         )
     except requests.RequestException as e:    # VNOI có thể đã nhận bài rồi mới rớt mạng
-        return _recover(s, problem_id, code, started, type(e).__name__)
+        return _recover(s, problem_id, code, lang_name, started, type(e).__name__)
     if r.status_code >= 500:
-        return _recover(s, problem_id, code, started, f"HTTP {r.status_code}")
+        return _recover(s, problem_id, code, lang_name, started, f"HTTP {r.status_code}")
     if r.status_code != 302:
         errors = [li.get_text(" ", strip=True)
                   for li in BeautifulSoup(r.text, "html.parser").select("ul.errorlist li")]
@@ -125,7 +139,7 @@ def submit_problem(s: requests.Session, problem_id: str, code: str, language: st
     target = urlparse(urljoin(BASE_URL, location))
     m = re.fullmatch(r"/submission/(\d+)/?", target.path)
     if m is None or target.netloc != DOMAIN:
-        return _recover(s, problem_id, code, started, f"bị chuyển hướng lạ tới {location!r}")
+        return _recover(s, problem_id, code, lang_name, started, f"bị chuyển hướng lạ tới {location!r}")
     return m.group(1)
 
 
