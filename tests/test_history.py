@@ -1,8 +1,10 @@
+import time
+
 import pytest
 import requests
 
 import server
-from vnoi_history import (has_next_page, language_key, my_submissions, parse_submission_list, problem_submissions,
+from vnoi_history import (has_next_page, language_key, local_time, my_submissions, parse_submission_list, problem_submissions,
                           raw_source)
 from vnoi_session import VnoiError
 from vnoi_submit import find_lost_submission
@@ -27,6 +29,17 @@ def test_problem_submissions_need_no_login(html, fake, monkeypatch):
     assert [r["user"] for r in problem_submissions(s, "abc")[0]] == ["user1", "user2", "user3"]
     monkeypatch.setattr(server, "make_session", lambda login=True: s if not login else pytest.fail("không cần cookie"))
     assert "14271692 | user2 | AC" in server.vnoi_problem_submissions("abc")
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="Windows không đổi múi giờ theo biến TZ được")
+def test_time_is_shown_like_the_result_page(monkeypatch):
+    monkeypatch.setenv("TZ", "Asia/Ho_Chi_Minh")
+    time.tzset()
+    try:
+        assert local_time("2026-12-24T17:30:16.175785+00:00") == "2026-12-25 00:30:16"
+    finally:
+        monkeypatch.undo()
+        time.tzset()
 
 
 def test_filters_and_paging(html, fake):
