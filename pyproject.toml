@@ -9,7 +9,30 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "beautifulsoup4>=4.15.0",
+    "markdownify>=1.2.2",
     "mcp[cli]>=2.3.0",
     "python-dotenv>=1.2.4",
     "requests>=2.34.2",
+]
+
+[project.scripts]
+vnoi-mcp = "server:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = [
+    "server", "vnoi_compare", "vnoi_contest", "vnoi_history", "vnoi_read_problem",
+    "vnoi_read_statement", "vnoi_result", "vnoi_session", "vnoi_submit",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
 ]

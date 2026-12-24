@@ -32,24 +32,57 @@ It's especially handy for **problem setters**: have the AI solve your problems i
 
 | Tool | Arguments | Returns |
 |---|---|---|
+| `vnoi_get_problem` | `problem_code` | Full statement as Markdown: limits, I/O files, description, subtasks, samples, image links |
 | `vnoi_list_problems` | `contest_id` | Problems in a contest: code, name, time limit, memory limit, points |
-| `vnoi_get_problem` | `problem_code` | Full statement as Markdown: limits, description, I/O format, subtasks, samples |
-| `vnoi_submit` | `problem_code`, `code`, `language` | Submits, **waits for judging to finish**, returns per-test results (grouped by batch if any) |
-| `vnoi_get_result` | `submission_id` | Results of an existing submission |
+| `vnoi_search_problems` | `query`, `page` | Problems matching a name or code |
+| `vnoi_submit` | `problem_code`, `file_path` **or** `code`, `language`, `wait_seconds` | Submits, waits up to `wait_seconds` (default 45), returns the result |
+| `vnoi_get_result` | `submission_id`, `full`, `test`, `wait_seconds` | Result of an existing submission, or details of one test (`"7"`, or `"2.7"` = batch 2, test 7). Partial results while still judging |
+| `vnoi_get_source` | `submission_id` | Source code of a submission |
+| `vnoi_my_submissions` | `problem_code`, `status`, `language`, `page`, `limit` | Your submissions, newest first |
+| `vnoi_abort_submission` | `submission_id` | Stops one of your submissions that is still being judged |
+| `vnoi_join_virtual_contest` | `contest_id` | Joins a **finished** contest virtually. The clock starts immediately |
+| `vnoi_leave_virtual_contest` | – | Leaves the current virtual contest |
+| `vnoi_compare_submissions` | `correct_ids`, `wrong_ids` | **For setters:** which batches catch which wrong solutions |
+| `vnoi_check_login` | – | Whether the cookie still works, and for which account |
 
-Example `vnoi_submit` output:
+Public problems, contests and search work without a cookie. Everything else needs one.
+
+Example `vnoi_submit` output (runs of 3+ accepted tests are merged; use `full` to list them all):
 
 ```
-Submission ID: 1234567
-Batch #1 (25/25 points)
-  Test 1: AC | 0.009s | 680.00 KB
-  Test 2: AC | 0.010s | 672.00 KB
-Batch #2 (0/25 points)
-  Test 1: TLE | >1.000s | 660.00 KB
+Submission 1234567: WA | 25/50 điểm | sai đầu tiên: batch 2, test 2 (WA)
+abc | C++17 | Dec. 24, 2026, 5:34 p.m.
+Batch #1 (25/25 điểm)
+  Test 1-14: AC | tối đa 0.010s | tối đa 680.00 KB
+Batch #2 (0/25 điểm)
+  Test 1: AC | 0.009s | 660.00 KB
+  Test 2: WA | 0.009s | 660.00 KB
 ```
+
+If your account may view the test data, the first failing test also shows its input, answer and output. Judge feedback is always included when VNOI shows it, and compiler warnings are added when the verdict is not AC.
+
+### Finding weak tests
+
+Submit your reference solution plus a few deliberately wrong or slow ones, then compare them:
+
+```
+| Submission | Loại | Verdict | B1 | B2 | Test sai | Chậm nhất |
+|---|---|---|---|---|---|---|
+| 101 | đúng | AC | AC | AC | 0/20 | 0.812s |
+| 102 | sai | TLE | AC | TLE | 9/20 | >TL |
+| 103 | sai | AC | AC | AC | 0/20 | 0.310s |
+
+⚠ Lời giải sai 103 vẫn AC: cần thêm test để loại nó.
+```
+
+### Prompts
+
+Clients that support MCP prompts also get `giai_bai` (solve a problem) and `kiem_tra_de` (review a problem as a tester).
 
 <details>
-<summary>Language IDs (<code>language</code>)</summary>
+<summary>Languages (<code>language</code>)</summary>
+
+Use a short name (`cpp17`, `cpp20`, `cpp23`, `c`, `python3`, `pypy3`, `java`, `rust`), the name shown on VNOI, or its ID. Leave it empty to guess from the file extension (`cpp17` when submitting with `code`).
 
 | Language | ID | | Language | ID |
 |---|---|---|---|---|
@@ -94,6 +127,22 @@ The MCP Inspector opens in your browser → **Connect** → **Tools** → try `v
 
 ### 3. Connect a client
 
+**Without cloning** (any client, using `uvx`):
+
+```json
+{
+  "mcpServers": {
+    "vnoi": {
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/RMQuan/vnoi-mcp", "vnoi-mcp"],
+      "env": { "VNOI_SESSION": "paste_your_sessionid_here" }
+    }
+  }
+}
+```
+
+The two setups below use your local clone and its `.env`.
+
 **Claude Code**
 
 ```bash
@@ -116,6 +165,15 @@ claude mcp add vnoi -- uv --directory /path/to/vnoi-mcp run server.py
 > [!TIP]
 > If a macOS app can't find `uv`, replace `"uv"` with its full path from `which uv` (e.g. `/opt/homebrew/bin/uv`).
 
+### Optional settings
+
+Set these in `.env` or in the client's `env` block. `.env` is re-read on every call, so no restart is needed.
+
+| Variable | Effect |
+|---|---|
+| `VNOI_ALLOW_CONTEST` | Comma-separated contest codes where submitting is allowed while the contest is running (`*` = all) |
+| `VNOI_SUBMIT_DIR` | Only allow `file_path` inside this folder |
+
 ## ⚙️ How it works
 
 VNOJ (a fork of [DMOJ](https://github.com/DMOJ/online-judge)) has no submission API, so the server **acts like a browser**:
@@ -128,26 +186,41 @@ GET  /submission/<id>        → poll until grading ends, then parse the results
 
 | File | Role |
 |---|---|
-| `server.py` | Declares the MCP tools and turns errors into readable messages for the model |
-| `vnoi_session.py` | Logged-in session (cookie from `.env`) and CSRF token handling |
-| `vnoi_read_problem.py` | Lists problems in a contest |
+| `server.py` | Declares the MCP tools and prompts, turns errors into readable messages for the model |
+| `vnoi_session.py` | Settings, logged-in session, timeouts, expired-cookie detection |
+| `vnoi_read_problem.py` | Contest problem lists and search |
 | `vnoi_read_statement.py` | Converts a problem statement to Markdown |
-| `vnoi_submit.py` | Submits, waits for judging, parses results (with or without batches) |
+| `vnoi_submit.py` | Submits, recovers the ID if the connection drops, aborts |
+| `vnoi_contest.py` | Blocks submitting in live contests, joins and leaves virtual ones |
+| `vnoi_result.py` | Waits for judging, parses and summarises results |
+| `vnoi_history.py` | Your past submissions and their source code |
+| `vnoi_compare.py` | Compares several submissions of one problem |
+
+### Tests
+
+```bash
+uv run pytest
+```
+
+Tests never touch the network. They use trimmed copies of public VNOI pages (`tests/fixtures`) and submission pages rebuilt from [VNOJ's templates](https://github.com/VNOI-Admin/OJ) (`tests/pages.py`).
 
 ## 🩺 Troubleshooting
 
 | Error | Fix |
 |---|---|
 | `Chưa có VNOI_SESSION trong .env` (no session cookie) | Create `.env` and fill in your cookie (step 1) |
-| Cookie expired / redirected to the login page | Log in again in your browser and copy the new `sessionid` |
-| `Không thấy danh sách bài của contest…` (contest problems not found) | Check the contest code and make sure you have **joined** the contest |
-| `Submit thất bại, status_code=403` (submit failed) | Possibly blocked by Cloudflare; retry later or refresh your cookie |
-| `Hết …s mà bài … vẫn đang chấm` (still judging after timeout) | The judge queue is busy; call `vnoi_get_result` with that ID a bit later |
+| `Chưa đăng nhập hoặc cookie hết hạn` (cookie expired) | Log in again in your browser and copy the new `sessionid` |
+| `Không thấy danh sách bài của contest…` (contest problems not found) | Make sure the contest has started and you have **joined** it |
+| `ĐÃ CHẶN, chưa nộp…` (blocked) | You are in a contest that is still running, see [Optional settings](#optional-settings) |
+| `VẪN ĐANG CHẤM` (still judging) | Call `vnoi_get_result` with that ID a bit later. Don't resubmit |
+| `KHÔNG RÕ bài đã được nộp hay chưa` (unknown) | The connection dropped while submitting. Check `vnoi_my_submissions` before resubmitting |
+| `VNOI từ chối bài nộp (HTTP 403)` (rejected) | The language may not be allowed, or Cloudflare blocked the request; retry later |
 
 ## 🔒 Limitations
 
 The server acts **as your VNOI account**, so it can only see and do what you can in your browser:
 
+- **Virtual contests:** contests that need an access code or terms agreement must be joined in the browser. The tool never joins or leaves a contest that is still running.
 - **Contests:** you must have **joined** a contest before `vnoi_list_problems` and `vnoi_get_problem` can read its problems. Contests that haven't started, or whose problems are hidden from you, return an error.
 - **Hidden / private problems:** only accessible if your account has author, tester, or curator permissions on them.
 - **Submissions:** subject to the same rules as manual submissions: per-problem submission limits, allowed languages, and the contest's time window.
@@ -158,7 +231,7 @@ The server acts **as your VNOI account**, so it can only see and do what you can
 
 ## ⚠️ Use responsibly
 
-- **Do not use this in live rated contests.** Letting an AI solve problems for you is cheating and violates VNOI's rules.
+- **Do not use this in live rated contests.** Letting an AI solve problems for you is cheating and violates VNOI's rules. `vnoi_submit` refuses while your account is in a running contest; only override this for practice contests or when testing your own.
 - Intended for practice, virtual contests, and **testing problem sets as a setter**.
 - Don't spam submissions: VNOI's judges are a shared community resource.
 - The tool parses HTML, so it may break if VNOI changes its layout. Please open an issue if it does.

@@ -1,61 +1,199 @@
 from mcp.server import MCPServer
+from mcp.types import ToolAnnotations
 
-from vnoi_session import make_session
-from vnoi_read_problem import list_problems
+from vnoi_compare import compare_submissions
+from vnoi_contest import join_virtual, leave_virtual
+from vnoi_history import MAX_PAGE_ROWS, my_submissions, raw_source
+from vnoi_read_problem import list_problems, search_problems
 from vnoi_read_statement import get_problem
-from vnoi_submit import submit_problem, get_result
+from vnoi_result import get_result
+from vnoi_session import VnoiError, current_user, make_session
+from vnoi_submit import abort_submission, read_source, submit_problem
 
 mcp = MCPServer("vnoi")
+READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=True)
+SUBMITS = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True)
+DESTRUCTIVE = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=True)
+
+
 def _safe(fn):
     """Chạy hàm, nếu lỗi thì trả về nội dung lỗi để model đọc được"""
     try:
         return fn()
+    except VnoiError as e:
+        return f"Lỗi: {e}"
     except Exception as e:
         return f"Lỗi: {type(e).__name__}: {e}"
-    
-@mcp.tool()
+
+
+@mcp.tool(annotations=READ_ONLY)
+def vnoi_check_login() -> str:
+    """Kiểm tra cookie VNOI còn dùng được không và đang là tài khoản nào."""
+    return _safe(lambda: f"Đã đăng nhập VNOI với tài khoản {current_user(make_session())}")
+
+
+@mcp.tool(annotations=READ_ONLY)
+def vnoi_search_problems(query: str, page: int = 1) -> str:
+    """Tìm bài trong kho bài VNOI theo tên hoặc mã bài.
+    query: từ khóa, ví dụ "dãy con tăng". page: trang kết quả, bắt đầu từ 1."""
+    def run():
+        problems = search_problems(make_session(login=False), query, page)
+        if not problems:
+            return f"Không tìm thấy bài nào với từ khóa {query!r}"
+        return "\n".join(f"{p['code']} | {p['name']} | {p['category']} | {p['points']}đ | "
+                         f"tỉ lệ AC {p['ac_rate']} | {p['solved']} người AC" for p in problems)
+    return _safe(run)
+
+
+@mcp.tool(annotations=READ_ONLY)
 def vnoi_list_problems(contest_id: str) -> str:
     """Liệt kê các bài trong một contest VNOI (mã bài, tên, time limit, memory limit, điểm).
     contest_id: mã contest, ví dụ "vnoicup25_r1"."""
     def run():
-        s = make_session()
-        problems = list_problems(s, contest_id)
+        problems = list_problems(make_session(login=False), contest_id)
         return "\n".join(
             f"{p['code']} | {p['name']} | {p['time_limit']}s | {p['memory_limit']} | {p['points']}đ"
             for p in problems
-        )
+        ) or f"Contest {contest_id} chưa có bài nào"
     return _safe(run)
 
-@mcp.tool()
+
+@mcp.tool(annotations=READ_ONLY)
 def vnoi_get_problem(problem_code: str) -> str:
-    """Lấy đề bài đầy đủ (bao gồm Points, Time limit, Memory limit, loại INPUT (stdin, file), kiểu OUTPUT (stdout, file), đề bài, định dạng Input, định dạng Output, subtask, test mẫu, giải thích) dạng Markdown.
+    """Lấy đề bài đầy đủ (điểm, time limit, memory limit, INPUT/OUTPUT qua stdin/stdout hay file, đề bài,
+    định dạng Input/Output, subtask, test mẫu, giải thích, link hình ảnh) dạng Markdown.
+    Công thức nằm giữa hai dấu ~, ví dụ ~a_i \\le 10^5~.
     problem_code: mã bài, ví dụ "vnoicup25_r1_a"."""
-    def run():
-        s = make_session()
-        return get_problem(s, problem_code)
-    return _safe(run)
+    return _safe(lambda: get_problem(make_session(login=False), problem_code))
 
-@mcp.tool()
-def vnoi_submit(problem_code: str, code: str, language: str = "4") -> str:
-    """Nộp code lên VNOI, đợi chấm xong rồi trả về kết quả từng test
-    (batch, trạng thái AC/WA/TLE/..., thời gian, bộ nhớ).
+
+@mcp.tool(annotations=SUBMITS)
+def vnoi_submit(problem_code: str, code: str = "", file_path: str = "", language: str = "",
+                wait_seconds: int = 45) -> str:
+    """Nộp code lên VNOI, chờ chấm rồi trả về kết quả (verdict, điểm, từng batch/test, test sai đầu tiên).
+    Truyền đúng một trong hai: file_path hoặc code. Nếu code đã có trong file thì nên dùng file_path.
+    Nếu kết quả báo "VẪN ĐANG CHẤM" hoặc "KHÔNG RÕ", đừng nộp lại: làm theo hướng dẫn trong kết quả.
     problem_code: mã bài, ví dụ "vnoicup25_r1_a".
     code: mã nguồn.
-    language: mã ngôn ngữ — 4 = C++17 (mặc định), 14 = C++20, 23 = C++23, 9 = Python 3, 17 = PyPy 3."""
+    file_path: đường dẫn tuyệt đối tới file mã nguồn, ví dụ "/Users/me/sol.cpp".
+    language: cpp17, cpp20, cpp23, c, python3, pypy3, java, rust, hoặc ID/tên trên VNOI.
+              Bỏ trống thì đoán theo đuôi file, còn nộp bằng code thì là cpp17.
+    wait_seconds: chờ chấm tối đa bao nhiêu giây (0-300)."""
     def run():
+        if bool(code.strip()) == bool(file_path.strip()):
+            raise VnoiError("Cần truyền đúng một trong hai: code hoặc file_path")
+        source, default = read_source(file_path) if file_path.strip() else (code, "cpp17")
+        chosen = language.strip() or default
+        if not chosen:
+            raise VnoiError("Không đoán được ngôn ngữ từ đuôi file này, hãy truyền thêm language")
         s = make_session()
-        sid = submit_problem(s, problem_code, code, language)
-        return f"Submission ID: {sid}\n" + get_result(s, sid)
+        sid = submit_problem(s, problem_code, source, chosen)
+        # Từ đây bài đã nộp: lỗi gì cũng phải trả về ID, nếu không model sẽ nộp lại
+        try:
+            return get_result(s, sid, wait=wait_seconds)
+        except Exception as e:
+            return (f"Submission {sid}: đã nộp thành công nhưng chưa đọc được kết quả ({type(e).__name__}: {e}). "
+                    f"KHÔNG nộp lại, hãy gọi vnoi_get_result với ID {sid}.")
     return _safe(run)
 
-@mcp.tool()
-def vnoi_get_result(submission_id: str) -> str:
-    """Xem lại kết quả của một bài đã nộp (dùng khi vnoi_submit báo hết thời gian chờ).
+
+@mcp.tool(annotations=READ_ONLY)
+def vnoi_get_result(submission_id: str, full: bool = False, test: str = "", wait_seconds: int = 45) -> str:
+    """Xem kết quả của một bài đã nộp: verdict, điểm, ngôn ngữ, giờ nộp, từng test, phản hồi của trình chấm.
+    Đang chấm mà hết giờ chờ thì trả về kết quả tạm thời của các test đã chạy.
+    submission_id: ID của submission, ví dụ "1234567".
+    full: True thì liệt kê từng test, False thì gộp các test AC liên tiếp.
+    test: chỉ xem chi tiết một test, ví dụ "7", hoặc "2.7" = batch 2, test 7.
+    wait_seconds: nếu đang chấm thì chờ tối đa bao nhiêu giây (0-300)."""
+    return _safe(lambda: get_result(make_session(), submission_id, wait=wait_seconds, full=full, test=test))
+
+
+@mcp.tool(annotations=READ_ONLY)
+def vnoi_get_source(submission_id: str) -> str:
+    """Lấy mã nguồn của một bài đã nộp, ví dụ để sửa tiếp một bài cũ bị WA.
+    Bài của người khác chỉ xem được khi VNOI cho phép tài khoản này xem.
     submission_id: ID của submission, ví dụ "1234567"."""
+    return _safe(lambda: raw_source(make_session(), submission_id))
+
+
+@mcp.tool(annotations=READ_ONLY)
+def vnoi_my_submissions(problem_code: str = "", status: str = "", language: str = "",
+                        page: int = 1, limit: int = 20) -> str:
+    """Các bài bạn đã nộp, mới nhất đứng đầu. Dùng để tìm lại submission ID.
+    problem_code: chỉ xem một bài; bỏ trống thì xem tất cả.
+    status: lọc theo verdict: AC, PAC, WA, TLE, MLE, OLE, IR, RTE, CE, IE, AB.
+    language: lọc theo ngôn ngữ, ví dụ cpp17, python3.
+    page: trang kết quả, mỗi trang tối đa 50 bài. limit: số dòng tối đa lấy từ trang đó."""
     def run():
-        s = make_session()
-        return get_result(s, submission_id)
+        rows, has_next = my_submissions(make_session(), problem_code, status, language, page)
+        shown = rows[:max(1, limit)]
+        more = ""
+        if len(shown) < len(rows):
+            more = f"\n(Trang này còn {len(rows) - len(shown)} bài nữa: đặt limit={MAX_PAGE_ROWS})"
+        elif has_next:
+            more = f"\n(Còn bài cũ hơn: xem page={max(1, page) + 1})"
+        return "\n".join(f"{r['id']} | {r['problem']} | {r['status']} | {r['score']} | {r['language']} | "
+                         f"{r['runtime']} | {r['memory']} | {r['time']}" for r in shown) + more if shown else "Không có bài nộp nào khớp"
     return _safe(run)
+
+
+@mcp.tool(annotations=DESTRUCTIVE)
+def vnoi_abort_submission(submission_id: str) -> str:
+    """Hủy một bài CỦA BẠN đang chấm, ví dụ khi lỡ nộp nhầm. Bài đã hủy không chấm tiếp được.
+    Chỉ gọi khi người dùng yêu cầu. submission_id: ID của submission đang chấm."""
+    return _safe(lambda: abort_submission(make_session(), submission_id))
+
+
+@mcp.tool(annotations=SUBMITS)
+def vnoi_join_virtual_contest(contest_id: str) -> str:
+    """Vào một contest ĐÃ KẾT THÚC ở chế độ ảo (virtual). Đồng hồ chạy ngay khi vào.
+    Chỉ gọi khi người dùng yêu cầu rõ ràng. Contest đang hoặc chưa diễn ra sẽ bị từ chối.
+    contest_id: mã contest, ví dụ "vnoicup25_r1"."""
+    return _safe(lambda: join_virtual(make_session(), contest_id))
+
+
+@mcp.tool(annotations=DESTRUCTIVE)
+def vnoi_leave_virtual_contest() -> str:
+    """Rời contest ảo đang tham gia. Rời rồi thì không quay lại lượt đó được, vào lại là một lượt mới.
+    Chỉ gọi khi người dùng yêu cầu rõ ràng. Không rời được contest đang diễn ra thật."""
+    return _safe(lambda: leave_virtual(make_session()))
+
+
+@mcp.tool(annotations=READ_ONLY)
+def vnoi_compare_submissions(correct_ids: list[str], wrong_ids: list[str]) -> str:
+    """Dành cho người ra đề: so nhiều submission của cùng một bài theo từng batch để tìm test yếu.
+    Chỉ ra lời giải sai mà vẫn AC, lời giải đúng mà không AC, batch không loại được ai, time limit quá sát.
+    correct_ids: ID các lời giải được cho là đúng.
+    wrong_ids: ID các lời giải cố ý sai hoặc quá chậm (có thể là danh sách rỗng)."""
+    return _safe(lambda: compare_submissions(make_session(), correct_ids, wrong_ids))
+
+
+@mcp.prompt()
+def giai_bai(problem_code: str) -> str:
+    """Giải một bài trên VNOI: đọc đề, viết code, nộp, sửa tới khi AC"""
+    return f"""Hãy giải bài {problem_code} trên VNOI.
+1. Đọc đề bằng vnoi_get_problem. Chú ý giới hạn, subtask và việc đọc/ghi bằng file hay stdin/stdout.
+2. Nêu ngắn gọn thuật toán và độ phức tạp, tự kiểm tra với test mẫu và các trường hợp biên.
+3. Lưu code ra file rồi nộp bằng vnoi_submit với file_path.
+4. Nếu sai, dựa vào verdict và test sai đầu tiên để tìm nguyên nhân rồi mới nộp lại. Không nộp thử hú họa.
+5. Dừng và báo lại nếu sau 5 lần nộp vẫn chưa AC, hoặc nếu tool báo đang ở trong contest."""
+
+
+@mcp.prompt()
+def kiem_tra_de(problem_code: str) -> str:
+    """Dành cho người ra đề: tìm chỗ mơ hồ trong đề và test yếu"""
+    return f"""Hãy kiểm tra bài {problem_code} trên VNOI với vai trò người test đề.
+1. Đọc đề bằng vnoi_get_problem. Liệt kê chỗ mơ hồ, ràng buộc còn thiếu, test mẫu không khớp mô tả.
+2. Viết một lời giải đúng, một lời giải trâu, và 2-3 lời giải sai mà thí sinh dễ mắc (tham lam, tràn số,
+   quên trường hợp biên). Nói rõ vì sao mỗi lời giải sai là sai, kèm một test nhỏ làm nó sai.
+3. Hỏi người dùng trước khi nộp, vì mỗi lời giải là một submission thật. Sau đó nộp từng bài bằng vnoi_submit.
+4. Gọi vnoi_compare_submissions để so sánh. Lời giải trâu và lời giải sai đều để trong wrong_ids.
+5. Tổng kết: đề cần sửa gì, cần thêm test nào, time limit có hợp lý không."""
+
+
+def main():
+    mcp.run()
+
 
 if __name__ == "__main__":
-    mcp.run()
+    main()

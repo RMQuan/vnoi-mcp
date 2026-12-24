@@ -1,125 +1,153 @@
 import re
 import time
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import urljoin, urlparse
+
 import requests
 from bs4 import BeautifulSoup
-from vnoi_session import make_session, get_csrf, BASE_URL
+
+from vnoi_contest import check_contest
+from vnoi_history import my_submissions, normalize_language, raw_source
+from vnoi_result import parse_submission
+from vnoi_session import (BASE_URL, DOMAIN, LOGIN_ERROR, VnoiError, check_id, csrf_token, fetch,
+                          is_login_url, page_message, post_action, setting, url_for)
+
+LANGUAGES = {                                 # tên viết gọn → ID trên VNOJ
+    "c": "5", "cpp": "4", "cpp17": "4", "cpp20": "14", "cpp23": "23",
+    "py": "9", "python": "9", "py3": "9", "python3": "9", "pypy": "17", "pypy3": "17",
+    "java": "18", "java25": "18", "rust": "22",
+}
+# Đuôi file được phép nộp → ngôn ngữ mặc định ("" = bắt buộc phải nói rõ language)
+EXTENSIONS = {".cpp": "cpp17", ".cc": "cpp17", ".cxx": "cpp17", ".c": "c", ".py": "python3",
+              ".java": "java", ".rs": "rust", ".pas": "", ".go": "", ".kt": ""}
+MAX_SOURCE_BYTES = 1_000_000
 
 
-def submit_problem(s: requests.Session, problem_id: str, code: str,
-                   language: str = "4") -> str:
+def read_source(file_path: str) -> tuple[str, str]:
+    """Đọc file mã nguồn, trả về (code, ngôn ngữ mặc định theo đuôi file).
+    Chỉ nhận đuôi file code để không nộp nhầm .env, khóa SSH..."""
+    path = Path(file_path).expanduser()
+    if not path.is_absolute():
+        raise VnoiError(f"file_path phải là đường dẫn tuyệt đối, nhận được {file_path!r}")
+    path = path.resolve()                     # theo symlink trước rồi mới kiểm tra
+    if path.suffix.lower() not in EXTENSIONS:
+        raise VnoiError(f"Chỉ nộp được file {', '.join(EXTENSIONS)}, nhận được {path.name!r}")
+    root = setting("VNOI_SUBMIT_DIR")
+    if root and not path.is_relative_to(Path(root).expanduser().resolve()):
+        raise VnoiError(f"File nằm ngoài thư mục được phép nộp (VNOI_SUBMIT_DIR={root})")
+    if not path.is_file():
+        raise VnoiError(f"Không tìm thấy file {path}")
+    if path.stat().st_size > MAX_SOURCE_BYTES:
+        raise VnoiError(f"File {path.name} quá lớn để là mã nguồn")
+    return path.read_text(encoding="utf-8"), EXTENSIONS[path.suffix.lower()]
+
+
+def resolve_language(soup: BeautifulSoup, language: str) -> str:
+    """Đổi tên ngôn ngữ ("cpp17", "C++17", "4") thành ID, đối chiếu với danh sách trong form nộp"""
+    options = {o["value"]: o.get_text(strip=True)
+               for o in soup.select("select[name=language] option[value]") if o["value"]}
+    key = normalize_language(language)
+    lang_id = key if key.isdigit() else LANGUAGES.get(key)
+    if lang_id is None:
+        lang_id = next((i for i, name in options.items() if normalize_language(name) == key), None)
+    if lang_id is None or (options and lang_id not in options):
+        allowed = ", ".join(f"{name} (ID {i})" for i, name in options.items())
+        raise VnoiError(f"Bài này không nhận ngôn ngữ {language!r}. Các lựa chọn: {allowed or 'không đọc được'}")
+    return lang_id
+
+
+def _same_code(a: str, b: str) -> bool:
+    def lines(code):
+        return [line.rstrip() for line in code.strip().splitlines()]
+    return lines(a) == lines(b)
+
+
+def find_lost_submission(s: requests.Session, problem_id: str, code: str, since: float) -> str | None:
+    """Tìm bài vừa nộp khi mất phản hồi: cùng mã nguồn và nộp sau thời điểm `since`.
+    Không lấy bừa bài mới nhất, vì đó có thể là một lần nộp khác."""
+    for sub in my_submissions(s, problem_id)[0][:5]:
+        if not sub["time"] or datetime.fromisoformat(sub["time"]).timestamp() < since - 120:
+            continue                          # trừ 120s phòng khi đồng hồ máy bị lệch
+        if _same_code(raw_source(s, sub["id"]), code):
+            return sub["id"]
+    return None
+
+
+def _recover(s: requests.Session, problem_id: str, code: str, since: float, reason: str) -> str:
+    """POST không rõ kết quả: tìm lại ID, không thấy thì báo rõ là CHƯA BIẾT đã nộp hay chưa"""
+    note = "chưa thấy bài này trong lịch sử nộp"
+    for delay in (2, 5):
+        time.sleep(delay)
+        try:
+            sid = find_lost_submission(s, problem_id, code, since)
+        except (requests.RequestException, VnoiError) as e:
+            note = f"không kiểm tra được lịch sử nộp ({type(e).__name__})"
+            continue
+        if sid:
+            return sid
+    raise VnoiError(f"KHÔNG RÕ bài đã được nộp hay chưa ({reason}; {note}). "
+                    f"ĐỪNG nộp lại ngay, hãy gọi vnoi_my_submissions với bài {problem_id} để kiểm tra trước.")
+
+
+def submit_problem(s: requests.Session, problem_id: str, code: str, language: str = "cpp17") -> str:
     """Submit bài tập lên VNOI và trả về Submission_ID"""
-    url = f"{BASE_URL}/problem/{problem_id}/submit"
-    csrf_token = get_csrf(s, url)
-    r = s.post(
-        url,
-        data={
-            "csrfmiddlewaretoken": csrf_token,
-            "source": code,                      
-            "language": language,
-            "judge": "",
-        },
-        files={"submission_file": ("", b"", "application/octet-stream")},
-        headers={"Referer": url, "Origin": BASE_URL},
-        allow_redirects=False,
-    )
+    if not code.strip():
+        raise VnoiError("Mã nguồn đang trống")
+    url = url_for("problem", problem_id, "submit")
+    soup = BeautifulSoup(fetch(s, url), "html.parser")
+    check_contest(s, soup)
+    lang_id = resolve_language(soup, language)
+    token = csrf_token(soup)
+
+    started = time.time()
+    try:
+        r = s.post(
+            url,
+            data={"csrfmiddlewaretoken": token, "source": code, "language": lang_id, "judge": ""},
+            files={"submission_file": ("", b"", "application/octet-stream")},
+            headers={"Referer": url, "Origin": BASE_URL},
+            allow_redirects=False,
+        )
+    except requests.RequestException as e:    # VNOI có thể đã nhận bài rồi mới rớt mạng
+        return _recover(s, problem_id, code, started, type(e).__name__)
+    if r.status_code >= 500:
+        return _recover(s, problem_id, code, started, f"HTTP {r.status_code}")
     if r.status_code != 302:
-        raise RuntimeError(f"Submit thất bại, status_code={r.status_code}, text={r.text[:300]}")
-    return r.headers["Location"].rstrip("/").split("/")[-1]
+        errors = [li.get_text(" ", strip=True)
+                  for li in BeautifulSoup(r.text, "html.parser").select("ul.errorlist li")]
+        raise VnoiError(f"VNOI từ chối bài nộp (HTTP {r.status_code}): {'; '.join(errors) or page_message(r.text)}")
+
+    # 302 chưa chắc là thành công: hết phiên đăng nhập cũng trả về 302
+    location = r.headers.get("Location", "")
+    if is_login_url(location):
+        raise VnoiError(LOGIN_ERROR)
+    target = urlparse(urljoin(BASE_URL, location))
+    m = re.fullmatch(r"/submission/(\d+)/?", target.path)
+    if m is None or target.netloc != DOMAIN:
+        return _recover(s, problem_id, code, started, f"bị chuyển hướng lạ tới {location!r}")
+    return m.group(1)
 
 
-def _parse_rows(el) -> list[dict]:
-    """Đọc các dòng test trong một vùng HTML"""
-    rows = []
-    for tr in el.select("tr.case-row"):
-        tds = tr.find_all("td")
-        status = tds[1].find("span")
-        time_span = tds[2].find("span")
-        rows.append({
-            "test": int(re.search(r"\d+", tds[0].get_text()).group()),
-            "status": status["class"][0].removeprefix("case-") if status else "?",
-            # TLE không có title, chữ dạng "[>1.000s," → lấy chữ thay thế
-            "time": (time_span.get("title") or tds[2].get_text(strip=True).strip("[,"))
-                    if time_span else None,
-            "memory": tds[3].get_text(strip=True).rstrip("]"),
-        })
-    return rows
-
-
-def parse_cases(html: str) -> list[dict] | None:
-    """Trả về danh sách batch; bài không có batch thì coi là 1 batch duy nhất.
-    None nếu trang chưa có bảng kết quả."""
-    soup = BeautifulSoup(html, "html.parser")
-    box = soup.find("div", id="test-cases")
-    if box is None:
-        return None
-
-    batch_divs = box.find_all("div", class_="batch-cases")
-    if not batch_divs:                                   # kiểu không batch
-        return [{"batch": None, "points": None, "cases": _parse_rows(box)}]
-
-    result = []
-    for i, bd in enumerate(batch_divs, start=1):
-        title = bd.find_previous("b")
-        m = re.search(r"\(([\d.]+/[\d.]+)", str(title.next_sibling)) if title else None
-        result.append({
-            "batch": i,
-            "points": m.group(1) if m else None,
-            "cases": _parse_rows(bd),
-        })
-    return result
-
-
-def is_grading(html: str) -> bool:
-    """True nếu bài còn đang chấm"""
-    soup = BeautifulSoup(html, "html.parser")
-    return (soup.find("div", id="abort-button") is not None
-            or soup.select_one("#test-cases .fa-spinner") is not None)
-
-
-def format_result(data: list[dict]) -> str:
-    """In đầy đủ kết quả từng test (batch, trạng thái, thời gian, bộ nhớ)"""
-    lines = []
-    for b in data:
-        if b["batch"] is not None:
-            lines.append(f"Batch #{b['batch']} ({b['points']} điểm)")
-            indent = "  "
-        else:
-            indent = ""
-        for c in b["cases"]:
-            lines.append(f"{indent}Test {c['test']}: {c['status']} | {c['time']} | {c['memory']}")
-    return "\n".join(lines)
-
-def get_result(s: requests.Session, submission_id: str,
-               timeout: int = 300, interval: int = 5) -> str:
-    """Đợi chấm xong rồi trả về kết quả tóm tắt"""
-    url = f"{BASE_URL}/submission/{submission_id}"
-    deadline = time.time() + timeout
-    while True:
-        r = s.get(url)
-        r.raise_for_status()
-        if not is_grading(r.text):
-            break
-        if time.time() > deadline:
-            return f"Hết {timeout}s mà bài {submission_id} vẫn đang chấm, hãy thử lại sau."
-        time.sleep(interval)
-
-    data = parse_cases(r.text)
-    if not data or not any(b["cases"] for b in data):
-        # Không có dòng test nào: thường là lỗi biên dịch → trả phần thông báo
-        box = BeautifulSoup(r.text, "html.parser").find("div", id="test-cases")
-        msg = box.get_text("\n", strip=True) if box else "Không đọc được kết quả"
-        return f"Submission {submission_id}: không có kết quả test.\n{msg[:1500]}"
-    return f"Submission {submission_id}:\n" + format_result(data)
-
-
-if __name__ == "__main__":
-    s = make_session()
-
-    # 1. Nộp bài rồi đợi kết quả
-    with open("sol.cpp", encoding="utf-8") as f:
-        sid = submit_problem(s, "post", f.read())
-    print(f"✅ Submit thành công, Submission_ID={sid}")
-    print(get_result(s, sid))
-
-    # 2. Đọc lại một bài cũ có batch
-    print(get_result(s, "1234567"))
+def abort_submission(s: requests.Session, submission_id: str) -> str:
+    """Hủy một bài đang chấm, rồi đọc lại trang để biết đã hủy thật chưa"""
+    sid = check_id(submission_id)
+    url = url_for("submission", sid)
+    html = fetch(s, url)
+    result = parse_submission(html)
+    if not result["grading"]:
+        raise VnoiError(f"Submission {sid} đã chấm xong ({result['verdict'] or 'không rõ verdict'}), không hủy được nữa")
+    form = BeautifulSoup(html, "html.parser").select_one("#abort-button form")
+    if form is None:
+        raise VnoiError(f"Bạn không có quyền hủy submission {sid}")
+    r = post_action(s, f"{url}/abort", form, url)
+    if r is not None and r.status_code >= 400:
+        raise VnoiError(f"VNOI không cho hủy submission {sid} (HTTP {r.status_code}: {page_message(r.text)})")
+    for _ in range(4):
+        time.sleep(1)
+        result = parse_submission(fetch(s, url))
+        if not result["grading"]:
+            if result["verdict"] in ("AB", None):     # hủy khi chưa chạy test nào thì trang không ghi verdict
+                return f"Đã hủy submission {sid}"
+            return f"Submission {sid} đã chấm xong ({result['verdict']}) trước khi kịp hủy"
+    return f"Chưa xác nhận được submission {sid} đã hủy, hãy xem lại bằng vnoi_get_result sau ít giây"
