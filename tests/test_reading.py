@@ -106,7 +106,7 @@ def test_cookie_is_reread_from_env_file():
         assert make_session().cookies.get("sessionid") == value
 
 
-REPLY = SimpleNamespace(headers={})
+REPLY = SimpleNamespace(headers={}, url="https://oj.vnoi.info/")
 REAL_SEND = requests.Session.send
 
 
@@ -178,8 +178,6 @@ def test_pdf_statement(fake):
     assert "**Đề ở dạng PDF:** https://oj.vnoi.info/x.pdf" in md and "Đọc từ stdin." in md
     assert "Request clarification" not in md and "Thông báo" in md
     assert get_time_limit(fake({"/problem/x": PDF}), "x") == 2.0
-    with pytest.raises(VnoiError, match="dạng PDF"):
-        get_samples(fake({"/problem/x": PDF}), "x")
     with pytest.raises(VnoiError, match="Không đọc được đề bài"):
         parse_problem('<div class="problem-title"><h2>T</h2></div><div class="content-description"><hr></div>', "x")
 

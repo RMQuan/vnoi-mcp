@@ -93,13 +93,16 @@ def vnoi_get_problem(problem_code: str) -> str:
     """Lấy đề bài đầy đủ (điểm, time limit, memory limit, INPUT/OUTPUT qua stdin/stdout hay file, đề bài,
     định dạng Input/Output, subtask, test mẫu, giải thích, link hình ảnh) dạng Markdown.
     Công thức nằm giữa hai dấu ~, ví dụ ~a_i \\le 10^5~.
+    Đề PDF cũng đọc được chữ, trừ hình vẽ và bản scan. Trong đó dấu \ufffd là công thức tool không đọc được:
+    phải xem file gốc hoặc hỏi người dùng, không được đoán.
     problem_code: mã bài, ví dụ "vnoicup25_r1_a"."""
     return _safe(lambda: DATA_NOTE + get_problem(make_session(login=False), problem_code))
 
 
 @mcp.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True))
 def vnoi_get_samples(problem_code: str, save_dir: str = "") -> str:
-    """Tách riêng các ví dụ (input, output) của đề, đúng từng ký tự. Dùng để chạy thử code trên máy TRƯỚC khi nộp.
+    """Tách riêng các ví dụ (input, output) của đề, đúng từng ký tự (đề PDF: khoảng trắng có thể khác).
+    Dùng để chạy thử code trên máy TRƯỚC khi nộp.
     problem_code: mã bài. save_dir: để trống thì chỉ trả về nội dung; truyền đường dẫn tuyệt đối tới một thư mục đã có
     thì lưu thành <mã bài>_1.in, <mã bài>_1.out... (không ghi đè file khác nội dung)."""
     return _safe(lambda: DATA_NOTE + get_samples(make_session(login=False), problem_code, save_dir))

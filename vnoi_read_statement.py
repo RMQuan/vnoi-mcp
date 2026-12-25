@@ -7,6 +7,7 @@ from bs4 import BeautifulSoup, Tag
 from markdownify import MarkdownConverter
 
 from vnoi_contest import competing_in
+from vnoi_pdf import PdfText, download, read_statement
 from vnoi_session import BASE_URL, VnoiError, fetch, make_session, url_for
 
 
@@ -85,11 +86,35 @@ def _contest_warning(s: requests.Session, soup: BeautifulSoup) -> str:
             "đang diễn ra là vi phạm luật VNOI: hãy báo người dùng, đừng giải.\n\n") if live else ""
 
 
+def _read_pdf(s: requests.Session, soup: BeautifulSoup, body: Tag, code: str) -> PdfText | None:
+    """Nội dung file PDF nhúng trong trang đề, None nếu trang không có PDF"""
+    pdf = body.find("object", attrs={"data": True})
+    if pdf is None:
+        return None
+    title = soup.select_one("div.problem-title h2")
+    try:
+        return read_statement(download(s, urljoin(BASE_URL, pdf["data"])), title.get_text(strip=True) if title else "", code)
+    except (VnoiError, requests.RequestException):
+        raise
+    except Exception as e:                    # file do nhiều phần mềm tạo ra, gặp dạng lạ thì vẫn phải trả về phần còn lại của đề
+        raise VnoiError(f"tool không hiểu cấu trúc file ({type(e).__name__})") from e
+
+
 def get_problem(s: requests.Session, code: str) -> str:
     """Lấy đề bài (tên, giới hạn, nội dung, test mẫu) dạng Markdown"""
     html = fetch(s, url_for("problem", code))
     statement = parse_problem(html, code)
-    return _contest_warning(s, BeautifulSoup(html, "html.parser")) + statement
+    soup = BeautifulSoup(html, "html.parser")
+    try:
+        pdf = _read_pdf(s, soup, _body(soup), code)
+    except (VnoiError, requests.RequestException) as e:
+        reason = e if isinstance(e, VnoiError) else "không tải được file"
+        statement += f"\n\n⚠ Không đọc được chữ trong PDF: {reason}. Hãy mở link PDF ở trên để xem đề."
+    else:
+        if pdf:
+            notes = ["Chữ dưới đây tách từ PDF: a_i là chỉ số dưới, 10^9 là số mũ, (a/b) là phân số. Không có hình vẽ.", *pdf.notes]
+            statement += "\n\n" + "\n".join(f"> ⚠ {note}" for note in notes) + f"\n\n{pdf.markdown}"
+    return _contest_warning(s, soup) + statement
 
 
 def _kind(heading: str) -> str | None:
@@ -152,16 +177,24 @@ def get_samples(s: requests.Session, code: str, save_dir: str = "") -> str:
     if body is None:
         raise VnoiError(f"Không đọc được đề bài {code} (sai mã hoặc không có quyền xem?)")
     samples, unsure = parse_samples(body)
+    notes = ["Có khối ví dụ không ghép được chắc chắn nên đã bỏ qua, hãy đối chiếu với đề."] if unsure else []
     if not samples:
-        reason = "đề ở dạng PDF" if body.find("object", attrs={"data": True}) else "đề không ghi ví dụ theo cách thường gặp"
-        raise VnoiError(f"Không tách được ví dụ của bài {code} ({reason}). Hãy đọc đề bằng vnoi_get_problem.")
+        try:
+            pdf = _read_pdf(s, soup, body, code)
+        except VnoiError as e:
+            raise VnoiError(f"Không tách được ví dụ của bài {code}: {e}. Hãy đọc đề bằng vnoi_get_problem.") from e
+        if pdf:
+            samples = pdf.samples
+            notes = ["Ví dụ tách từ PDF: dấu cách liền nhau, thụt đầu dòng và dòng trống có thể khác bản gốc.", *pdf.notes]
+    if not samples:
+        raise VnoiError(f"Không tách được ví dụ của bài {code} (đề không ghi ví dụ theo cách thường gặp). "
+                        "Hãy đọc đề bằng vnoi_get_problem.")
 
     io = {e.select_one(".pi-name").get_text(strip=True): e.select_one(".pi-value").get_text(" ", strip=True)
           for e in soup.select("div.problem-info-entry") if e.select_one(".pi-name") and e.select_one(".pi-value")}
     lines = [f"{_contest_warning(s, soup)}{len(samples)} ví dụ của bài {code}. "
              f"Bài đọc từ {io.get('Input:', 'stdin')}, ghi ra {io.get('Output:', 'stdout')}."]
-    if unsure:
-        lines.append("⚠ Có khối ví dụ không ghép được chắc chắn nên đã bỏ qua, hãy đối chiếu với đề.")
+    lines += [f"⚠ {note}" for note in notes]
     if save_dir.strip():
         lines += ["Đã lưu:", *_save_samples(samples, code, Path(save_dir).expanduser())]
     else:

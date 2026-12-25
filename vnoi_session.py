@@ -38,8 +38,9 @@ class _Session(requests.Session):
     def request(self, method, url, **kwargs):
         kwargs.setdefault("timeout", TIMEOUT) # mặc định của requests là chờ vô hạn
         r = super().request(method, url, **kwargs)
-        with suppress(KeyError, ValueError):
-            self.clock_skew = parsedate_to_datetime(r.headers["Date"]).timestamp() - time.time()
+        if r.url.startswith(f"{BASE_URL}/"):  # file PDF của đề có thể nằm ở máy chủ khác, giờ của nó không dùng được
+            with suppress(KeyError, ValueError):
+                self.clock_skew = parsedate_to_datetime(r.headers["Date"]).timestamp() - time.time()
         return r
 
     def get_redirect_target(self, resp):
