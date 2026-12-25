@@ -4,6 +4,7 @@ import os
 import re
 import tempfile
 import time
+import unicodedata
 from contextlib import suppress
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -136,6 +137,12 @@ def url_for(*parts: str) -> str:
     if not all(parts) or any(p in (".", "..") for p in parts):
         raise VnoiError("Mã bài / contest / submission không hợp lệ")
     return "/".join([BASE_URL, *(quote(p, safe="") for p in parts)])
+
+
+def plain(text: str) -> str:
+    """Chữ thường, không dấu, chỉ giữ chữ và số: để so tên mà không phân biệt cách gõ. "Bao lồi" → "bao loi" """
+    text = unicodedata.normalize("NFD", text.lower().replace("đ", "d"))
+    return " ".join(re.findall(r"[a-z0-9]+", "".join(c for c in text if not unicodedata.combining(c))))
 
 
 def check_id(submission_id: str) -> str:

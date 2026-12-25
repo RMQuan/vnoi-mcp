@@ -6,7 +6,7 @@ from bs4 import BeautifulSoup
 
 import server
 import vnoi_session
-from vnoi_read_problem import list_problems, search_problems
+from vnoi_read_problem import list_contests, list_problems, search_problems
 from pages import contest_page
 from vnoi_read_statement import get_editorial, get_problem, get_samples, get_time_limit, parse_problem, parse_samples
 from vnoi_session import LOGIN_ERROR, VnoiError, current_user, fetch, make_session, session_with, url_for
@@ -76,9 +76,99 @@ def test_contest_problems_logged_in_icpc(fake):
 
 
 def test_search(html, fake):
-    found = search_problems(fake({"/problems/": html("search.html")}), "lis")
-    assert found[0] == {"code": "vr_counting_double_lis", "name": "Dãy Tăng Kép", "category": "Chưa phân loại",
-                        "points": "0.01", "ac_rate": "29.5%", "solved": "29"}
+    s = fake({"/problems/": html("search.html")})
+    found, more, filters = search_problems(s, "lis")
+    # Dạng bài là gợi ý lời giải nên không trả về khi người dùng không lọc theo dạng, dù trang có hiện
+    assert found[0] == {"code": "vr_counting_double_lis", "name": "Dãy Tăng Kép", "category": "Chưa phân loại", "types": [],
+                        "points": "0.01", "ac_rate": "29.5%", "solved": "29", "editorial": True}
+    assert found[1]["editorial"] is False and not more and filters == []
+    assert s.params == [{"search": "lis", "page": 1}]
+
+
+FILTERS = """<select name="category"><option value="" selected>All</option><option disabled>---</option>
+  <option value="4">ICPC</option><option value="25">Olympic 30/4</option><option value="12">Olympic chuyên KHTN</option></select>
+  <select name="type" multiple><option value="15">Bao lồi</option><option value="80">Quy hoạch động bao lồi</option>
+  <option value="24">Đường đi ngắn nhất - Dijkstra</option><option value="56">Đường đi ngắn nhất - Floyd</option></select>"""
+
+
+def test_search_filters(html, fake):
+    def params(**filters):
+        s = fake({"/problems/": FILTERS + html("search.html")})
+        rows, _, names = search_problems(s, **filters)
+        return s.params[-1], names, rows
+    sent, names, rows = params(topic="bao loi", category="icpc", min_points=0.1, max_points=1, has_editorial=True, sort="easiest")
+    assert sent == {"search": "", "page": 1, "type": ["15"], "show_types": "1", "category": "4", "point_start": 0.1,
+                    "point_end": 1, "has_public_editorial": "1", "order": "points"}
+    assert names == ["dạng Bao lồi", "nguồn ICPC", "từ 0.1 điểm", "tới 1 điểm", "có lời giải"]
+    assert rows[0]["types"] == ["Chưa phân loại"]
+    # Gõ thiếu thì lấy mọi dạng khớp, và nói rõ đã lấy những dạng nào
+    sent, names, _ = params(topic="ĐƯỜNG ĐI NGẮN NHẤT")
+    assert sent["type"] == ["24", "56"] and names == ["dạng Đường đi ngắn nhất - Dijkstra hoặc Đường đi ngắn nhất - Floyd"]
+    assert params(min_points=0)[0]["point_start"] == 0
+    with pytest.raises(VnoiError, match="Không có dạng bài 'xyz'. Các lựa chọn: Bao lồi; "):
+        params(topic="xyz")
+    with pytest.raises(VnoiError, match="Không có dạng bài"):
+        params(topic="???")                   # không còn chữ nào để so, đừng coi là khớp tất cả
+    with pytest.raises(VnoiError, match="khớp nhiều mục, hãy chọn một: Olympic 30/4; Olympic chuyên KHTN"):
+        params(category="olympic")
+    with pytest.raises(VnoiError, match="Không đọc được ô lọc"):
+        search_problems(fake({"/problems/": html("search.html")}), topic="bao lồi")
+
+
+def test_search_unsolved_needs_a_live_login(html, fake):
+    """VNOI bỏ qua bộ lọc này khi hết phiên đăng nhập, kết quả sẽ sai mà không ai biết"""
+    menu = '<span id="user-links"><a href="/accounts/login/?next=/">Log in</a></span>'
+    s = fake({"/problems/": html("search.html")})
+    assert search_problems(s, unsolved=True)[2] == ["bạn chưa AC"] and s.params[-1]["hide_solved"] == "1"
+    with pytest.raises(VnoiError, match="hết hạn"):
+        search_problems(fake({"/problems/": menu + html("search.html")}), unsolved=True)
+    assert "Chưa đăng nhập VNOI" in server.vnoi_search_problems(unsolved=True)
+
+
+def test_search_output(html, fake, monkeypatch):
+    pages = '<ul class="pagination"><li class="active-page"><a href="/problems/">1</a></li><li><a href="/problems/?page=2">»</a></li></ul>'
+    s = fake({"/problems/": FILTERS + html("search.html") + pages})
+    monkeypatch.setattr(server, "make_session", lambda login=True: s)
+    out = server.vnoi_search_problems("lis", max_points=1)
+    assert out.startswith("Lọc theo: từ khóa 'lis'; tới 1 điểm\nvr_counting_double_lis | Dãy Tăng Kép | Chưa phân loại | 0.01đ | "
+                          "tỉ lệ AC 29.5% | 29 người AC | có lời giải\n")
+    assert out.endswith("(Còn trang sau: page=2)")
+    s.routes["/problems/"] = "<html></html>"
+    assert server.vnoi_search_problems("zzz") == "Không tìm thấy bài nào (từ khóa 'zzz', trang 1)"
+
+
+# ---- danh sách contest
+
+def test_contest_list(html, fake, monkeypatch):
+    s = fake({"/contests/": html("contests.html")})
+    found, more = list_contests(s)
+    assert more and [len(found[name]) for name in ("Bạn đang thi", "Đang diễn ra", "Sắp tới", "Đã kết thúc")] == [0, 2, 1, 2]
+    assert found["Đang diễn ra"][0] == {
+        "id": "vr_counting", "name": "VOI Revision - Counting", "start": "Dec 6, 2026, 20:00", "length": "25 days long",
+        "countdown": "Ends in 6 days 19:23:20", "labels": [], "users": [513, 60]}
+    # Contest có cửa sổ riêng cho từng người thì VNOI ghi cả giờ mở lẫn giờ đóng
+    assert found["Sắp tới"][0]["start"] == "Jan 2, 2027, 8:00 - Jan 3, 2027, 8:00"
+    assert found["Sắp tới"][0]["length"] == "3 hours window" and found["Sắp tới"][0]["labels"] == ["rated", "VNOI Cup"]
+    assert found["Đã kết thúc"][0]["labels"] == ["ICPC"] and found["Đã kết thúc"][0]["countdown"] == ""
+    monkeypatch.setattr(server, "make_session", lambda login=True: s)
+    out = server.vnoi_list_contests()
+    assert out.startswith("Đang diễn ra:\nvr_counting | VOI Revision - Counting | bắt đầu Dec 6, 2026, 20:00 | 25 days long | "
+                          "Ends in 6 days 19:23:20 | 513 người thi, 60 thi ảo\n")
+    assert "\n\nĐã kết thúc:\nicpc26_regional | " in out and out.endswith("(Còn contest cũ hơn: page=2)")
+
+
+def test_contest_list_filters(html, fake):
+    """VNOI chỉ lọc phần đã kết thúc, các phần khác tool phải tự lọc"""
+    def ids(**filters):
+        s = fake({"/contests/": html("contests.html")})
+        found, _ = list_contests(s, **filters)
+        return s.params[-1], [c["id"] for name in ("Đang diễn ra", "Sắp tới") for c in found[name]]
+    assert ids(query="VR_") == ({"search": "VR_", "page": 1}, ["vr_counting", "vr_heuristic"])
+    assert ids(query="heuristic")[1] == ["vr_heuristic"]
+    assert ids(tag="vnoi cup") == ({"search": "", "page": 1, "tag": "3"}, ["cup27"])
+    assert ids(page=2)[1] == []
+    with pytest.raises(VnoiError, match="Không có nhãn contest"):
+        ids(tag="abc")
 
 
 def test_fetch_reports_login_and_missing_page(html, fake):
@@ -180,6 +270,17 @@ def test_pdf_statement(fake):
     assert get_time_limit(fake({"/problem/x": PDF}), "x") == 2.0
     with pytest.raises(VnoiError, match="Không đọc được đề bài"):
         parse_problem('<div class="problem-title"><h2>T</h2></div><div class="content-description"><hr></div>', "x")
+
+
+def test_statement_hosted_elsewhere(fake):
+    """Đề nhúng từ Google Drive: phải đưa link, không được báo nhầm là sai mã bài"""
+    page = PDF.replace('<object data="/x.pdf" type="application/pdf"></object>',
+                       '<iframe src="https://drive.google.com/file/d/abc/preview"></iframe>')
+    md = get_problem(fake({"/problem/x": page}), "x")
+    assert "- Time limit: 2.0s" in md and "hãy mở link:** https://drive.google.com/file/d/abc/preview" in md
+    assert "Đọc từ stdin." in md and "Request clarification" not in md
+    with pytest.raises(VnoiError, match="Không tách được ví dụ"):
+        get_samples(fake({"/problem/x": page}), "x")
 
 
 # ---- ví dụ
