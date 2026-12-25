@@ -272,6 +272,21 @@ def test_pdf_statement(fake):
         parse_problem('<div class="problem-title"><h2>T</h2></div><div class="content-description"><hr></div>', "x")
 
 
+@pytest.mark.parametrize("block, expected", [
+    ("<p>Tính ~A+B~.</p>", "Tính ~A+B~."), ('<p><a href="/de.pdf">Đề</a></p>', "[Đề](https://oj.vnoi.info/de.pdf)"),
+    ('<p><img src="/de.png"></p>', "https://oj.vnoi.info/de.png"), ("<div><p>Một.</p><p>Hai.</p></div>", "Một.\n\nHai.")])
+@pytest.mark.parametrize("notice", ["", '<div class="clarifications-area">Thông báo</div>'])
+def test_statement_with_a_single_block_has_no_wrapper(block, expected, notice):
+    """VNOJ chỉ bọc đề trong <div> khi đề có từ hai khối trở lên"""
+    def problem(body):
+        return ('<div class="problem-title"><h2>T</h2></div><div class="content-description screen"><iframe id="raw_problem"></iframe>'
+                f'{body}<hr><a class="button clarify" href="/t">Request clarification</a>{notice}</div>')
+    md = parse_problem(problem(block), "x")
+    assert expected in md and "Request clarification" not in md
+    with pytest.raises(VnoiError, match="Không đọc được đề bài"):
+        parse_problem(problem(""), "x")
+
+
 def test_statement_hosted_elsewhere(fake):
     """Đề nhúng từ Google Drive: phải đưa link, không được báo nhầm là sai mã bài"""
     page = PDF.replace('<object data="/x.pdf" type="application/pdf"></object>',

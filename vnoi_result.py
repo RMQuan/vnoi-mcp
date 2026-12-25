@@ -14,6 +14,9 @@ MAX_WAIT = 300
 CLIP = 500                                    # số ký tự tối đa cho input/output của test sai
 CLIP_ONE = 4000                               # như trên, khi xem riêng một test
 FEEDBACK = "Judge feedback"
+# VNOI hiện cùng một trang cho cả hai trường hợp, chỉ danh sách bài nộp mới ghi AB
+NO_TESTS = ("Chưa có test nào được chấm: bài đã bị hủy trước khi chạy test, hoặc đề chưa có test. "
+            "Xem bằng vnoi_my_submissions: verdict AB là đã bị hủy.")
 
 
 def _status_of(el: Tag | None) -> str | None:
@@ -152,7 +155,7 @@ def parse_submission(html: str) -> dict:
         result["verdict"] = max(known, key=SEVERITY.index)
     else:                                     # bài giấu kết quả từng test, hoặc chưa có test
         result["verdict"] = _status_of(box.select_one(".sub-result"))
-        result["message"] = text
+        result["message"] = NO_TESTS if not result["verdict"] and "there are no tests available" in text else text
     return result
 
 
@@ -258,7 +261,7 @@ def format_pending(submission_id: str, result: dict, waited: int) -> str:
 
 def format_result(submission_id: str, result: dict, full: bool = False) -> str:
     """Dòng tổng kết, rồi từng batch/test, rồi chi tiết test sai đầu tiên (nếu được xem)"""
-    head = f"Submission {submission_id}: {result['verdict'] or 'không rõ verdict'}"
+    head = f"Submission {submission_id}: {result['verdict'] or 'không có verdict'}"
     if result["score"]:
         head += f" | {result['score']} điểm"
     failure = first_failure(result)

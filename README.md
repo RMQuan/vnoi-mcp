@@ -210,8 +210,6 @@ Here the greedy solution is wrong but still gets AC, so the tests need another c
 | `vnoi_preview_solutions` | Shows what the check would do, without submitting |
 | `vnoi_verify_solutions` | Runs the check described above |
 | `vnoi_compare_submissions` | Compares submissions that already exist, by ID |
-| `vnoi_rejudge_submission` | Rejudges one submission (needs rejudge permission) |
-| `vnoi_download_package` | Saves the tests, checker and statement as a `.zip` (authors and curators only) |
 
 ## Contest rules
 
@@ -282,7 +280,8 @@ Put these in `.env` for a local clone, or in the `env` block of your client's co
 - Points on VNOI follow how few people solved a problem. Some rarely solved problems still show 0.01, so a low value doesn't always mean easy.
 - Statements embedded from another site, such as Google Drive, are returned as a link.
 - It uses one account at a time.
-- Logging in, reading, submitting and results have been checked on the live site. Joining and leaving contests, and the setter tools, are tested against pages rebuilt from [VNOJ's source code](https://github.com/VNOI-Admin/OJ), and have had little live use so far.
+- Every tool has been used on the live site. Spectating a running contest as its author or tester, and the block on submitting while you compete, have been tested on a local copy of [VNOJ](https://github.com/VNOI-Admin/OJ), the software VNOI runs. Logging in by pasting a cookie has only been tested against a fake page.
+- It can't rejudge submissions or download a problem's tests. Use the VNOI site for that.
 
 ## Development
 
@@ -305,7 +304,7 @@ GitHub Actions runs both kinds of tests on Linux, macOS and Windows.
 | `vnoi_pdf.py`, `vnoi_pdf_view.py` | Text, formulas and samples from PDF statements; pages as images |
 | `vnoi_submit.py`, `vnoi_result.py`, `vnoi_history.py` | Submitting, results and submission lists |
 | `vnoi_contest.py` | Contest rules, joining and leaving |
-| `vnoi_compare.py`, `vnoi_verify.py`, `vnoi_setter.py` | Setter tools |
+| `vnoi_compare.py`, `vnoi_verify.py` | Setter tools |
 
 The parsers are tested with trimmed copies of public VNOI pages in `tests/fixtures`. When a page changes, update its fixture first, then the parser.
 

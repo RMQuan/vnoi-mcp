@@ -191,12 +191,11 @@ def csrf_token(el: Tag | None) -> str:
     return tag["value"]
 
 
-def post_action(s: requests.Session, url: str, form: Tag, referer: str,
-                data: dict | None = None) -> requests.Response | None:
+def post_action(s: requests.Session, url: str, form: Tag, referer: str) -> requests.Response | None:
     """Bấm một nút trên VNOI (vào contest, hủy bài...). Không tự gửi lại khi lỗi.
     Trả về None nếu mất phản hồi: nơi gọi phải đọc lại trang để biết thao tác đã xong chưa."""
     try:
-        r = s.post(url, data={"csrfmiddlewaretoken": csrf_token(form), **(data or {})},
+        r = s.post(url, data={"csrfmiddlewaretoken": csrf_token(form)},
                    headers={"Referer": referer, "Origin": BASE_URL}, allow_redirects=False)
     except requests.RequestException:
         return None
