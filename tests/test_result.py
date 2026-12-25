@@ -1,7 +1,7 @@
 import pytest
 import requests
 
-from pages import PENDING, SPINNER, batch, case, graded, page
+from pages import NOT_RUN, PENDING, SPINNER, batch, case, graded, page
 from vnoi_result import first_failure, format_result, format_test, get_result, parse_submission
 from vnoi_session import VnoiError
 
@@ -46,7 +46,7 @@ def test_status_class_order_does_not_matter():
     (page('<h3 style="color:red">An internal error occurred while grading.</h3>'), "IE", "internal error"),
     (page("<h3>Execution Results</h3><br><b>Submission aborted!</b>"), "AB", ""),
     (page('<h3>Execution Results</h3><br><div class="sub-result WA">Wrong Answer</div>'), "WA", "Wrong Answer"),
-    (page('<h3>Execution Results</h3><div class="alert">no tests available</div>'), None, "no tests"),
+    (NOT_RUN, None, "bị hủy trước khi chạy test"),
 ])
 def test_pages_without_test_rows(html, verdict, message):
     r = parse_submission(html)

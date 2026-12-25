@@ -42,6 +42,12 @@ def graded(*parts, score="50/100", problem="abc"):
                 problem=problem)
 
 
+# Chép từ trang thật của một bài bị hủy trước khi chạy test: không có chữ nào nói là đã hủy
+NOT_RUN = page('<h3>Execution Results</h3><br><div><div class="alert alert-warning comment-lock">Your submission is successfully '
+               'stored. Currently, there are no tests available, or this is an offline task, so please consider waiting for '
+               'further evaluation.</div></div>')
+
+
 def submit_form(contest: str = "") -> str:
     info = f'<div id="contest-info"><a href="/contest/{contest}">C - <div>1:00</div></a></div>' if contest else ""
     return (f'<html><body>{info}<form><input name="csrfmiddlewaretoken" value="tok">'

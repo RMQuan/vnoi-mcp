@@ -150,7 +150,8 @@ def abort_submission(s: requests.Session, submission_id: str) -> str:
     html = fetch(s, url)
     result = parse_submission(html)
     if not result["grading"]:
-        raise VnoiError(f"Submission {sid} đã chấm xong ({result['verdict'] or 'không rõ verdict'}), không hủy được nữa")
+        why = f"đã chấm xong ({result['verdict']})" if result["verdict"] else "không còn đang chấm (có thể đã bị hủy)"
+        raise VnoiError(f"Submission {sid} {why}, không hủy được nữa")
     form = BeautifulSoup(html, "html.parser").select_one("#abort-button form")
     if form is None:
         raise VnoiError(f"Bạn không có quyền hủy submission {sid}")

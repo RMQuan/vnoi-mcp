@@ -15,7 +15,6 @@ from vnoi_read_problem import list_contests, list_problems, search_problems
 from vnoi_read_statement import get_editorial, get_problem, get_samples, view_pdf
 from vnoi_result import get_result
 from vnoi_session import VnoiError, current_user, forget_session, hide_cookie, make_session
-from vnoi_setter import download_package, rejudge
 from vnoi_submit import abort_submission, read_source, submit_problem
 from vnoi_verify import preview_solutions, verify_solutions
 
@@ -315,21 +314,6 @@ def vnoi_verify_solutions(manifest_path: str, rerun: bool = False, wait_seconds:
     rerun: True thì BỎ tiến độ cũ và nộp lại tất cả, chỉ dùng một lần ngay sau khi sửa test.
     wait_seconds: mỗi lần gọi chạy khoảng bao nhiêu giây (0-300)."""
     return _safe(lambda: verify_solutions(make_session(), manifest_path, rerun, wait_seconds))
-
-
-@mcp.tool(annotations=DESTRUCTIVE)
-def vnoi_rejudge_submission(submission_id: str) -> str:
-    """Chấm lại một submission, dùng sau khi sửa test. Cần quyền quản lý đề. Có thể làm đổi điểm của người nộp.
-    Chỉ gọi khi người dùng yêu cầu rõ ràng. submission_id: ID của submission."""
-    return _safe(lambda: rejudge(make_session(), submission_id))
-
-
-@mcp.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True))
-def vnoi_download_package(problem_code: str, save_dir: str) -> str:
-    """Tải trọn bộ đề (test, checker, đề bài) về máy dạng .zip. Cần quyền quản lý đề.
-    Không sửa gì trên VNOI và không ghi đè file đã có.
-    problem_code: mã bài. save_dir: đường dẫn tuyệt đối tới thư mục đã có sẵn để lưu file."""
-    return _safe(lambda: download_package(make_session(), problem_code, save_dir))
 
 
 @mcp.prompt()

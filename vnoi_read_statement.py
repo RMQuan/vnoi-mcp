@@ -51,15 +51,18 @@ def _to_markdown(div: Tag) -> str:
 
 
 def _body(soup: BeautifulSoup) -> Tag | None:
-    """Phần thân đề. Đề PDF hoặc đề nhúng từ trang khác không có thẻ <div> riêng mà nằm ngay trong vùng ngoài."""
+    """Phần thân đề. VNOJ chỉ bọc đề trong một <div> riêng khi đề có từ hai khối trở lên. Đề PDF, đề nhúng từ trang khác,
+    hay đề chỉ có một đoạn (một câu, một ảnh, một link) thì nằm ngay trong vùng ngoài."""
     outer = soup.select_one("div.content-description")
     if outer is None:
         return None
-    if outer.select_one(":scope > object, :scope > iframe[src]") is None:
-        return outer.find("div", recursive=False)
     for extra in outer.select(":scope > iframe:not([src]), :scope > hr, :scope > a.clarify"):
         extra.decompose()
-    return outer
+    first = outer.find(recursive=False)       # thông báo của contest cũng là <div>, nhưng luôn nằm sau đề
+    if first is None or "clarifications-area" in first.get("class", []):
+        return None                           # trang không có đề
+    embedded = outer.select_one(":scope > object, :scope > iframe[src]")
+    return first if first.name == "div" and not embedded else outer
 
 
 def parse_problem(html: str, code: str) -> str:
