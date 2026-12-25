@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 412" width="860" height="412" role="img" aria-labelledby="t">
+  <title id="t">An assistant submits a solution, reads which test failed, fixes the overflow and gets accepted</title>
+  <style>
+    text { font: 14px ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; white-space: pre; }
+    .you, .ai { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; font-size: 15px; fill: #f0f6fc; }
+    .tool { fill: #58a6ff; }
+    .out { fill: #b7bfc9; }
+  </style>
+  <rect x=".5" y=".5" width="859" height="411" rx="10" fill="#0d1117" stroke="#30363d"/>
+  <rect x="20" y="18" width="820" height="32" rx="6" fill="#1c2430"/><text x="34" y="39" class="you">Submit sol.cpp to abc. If it fails, find out why and fix it.</text>
+  <circle cx="39" cy="71" r="4" fill="#58a6ff"/><text x="54" y="76" class="tool">vnoi_submit</text>
+  <text x="54" y="99" class="out" xml:space="preserve">Submission 1234567: <tspan fill="#f85149" font-weight="600">WA</tspan> | 40/100 điểm | sai đầu tiên: batch 2, test 6 (<tspan fill="#f85149" font-weight="600">WA</tspan>)</text>
+  <text x="54" y="122" class="out" xml:space="preserve">abc | C++17 | Dec. 24, 2026, 5:34 p.m.</text>
+  <text x="54" y="145" class="out" xml:space="preserve">Batch #1 (40/40 điểm)</text>
+  <text x="54" y="168" class="out" xml:space="preserve">  Test 1-12: <tspan fill="#3fb950" font-weight="600">AC</tspan> | tối đa 0.012s | tối đa 2.31 MB</text>
+  <text x="54" y="191" class="out" xml:space="preserve">Batch #2 (0/60 điểm)</text>
+  <text x="54" y="214" class="out" xml:space="preserve">  Test 1-5: <tspan fill="#3fb950" font-weight="600">AC</tspan> | tối đa 0.041s | tối đa 4.18 MB</text>
+  <text x="54" y="237" class="out" xml:space="preserve">  Test 6: <tspan fill="#f85149" font-weight="600">WA</tspan> | 0.043s | 4.18 MB</text>
+  <text x="54" y="260" class="out" xml:space="preserve">  Test 7-30: <tspan fill="#7d8590" font-weight="600">SC</tspan> (bỏ qua)</text>
+  <text x="34" y="297" class="ai">Batch 2 is where n reaches 200000, so the sum no longer fits in an int.</text>
+  <text x="34" y="320" class="ai">I changed it to long long and all samples still pass.</text>
+  <circle cx="39" cy="352" r="4" fill="#58a6ff"/><text x="54" y="357" class="tool">vnoi_submit</text>
+  <text x="54" y="380" class="out" xml:space="preserve">Submission 1234572: <tspan fill="#3fb950" font-weight="600">AC</tspan> | 100/100 điểm</text>
+</svg>
