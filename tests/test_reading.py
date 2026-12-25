@@ -8,7 +8,7 @@ import server
 import vnoi_session
 from vnoi_read_problem import list_contests, list_problems, search_problems
 from pages import contest_page
-from vnoi_read_statement import get_editorial, get_problem, get_samples, get_time_limit, parse_problem, parse_samples
+from vnoi_read_statement import get_editorial, get_problem, get_samples, get_time_limits, parse_problem, parse_samples
 from vnoi_session import LOGIN_ERROR, VnoiError, current_user, fetch, make_session, session_with, url_for
 
 
@@ -55,24 +55,67 @@ def test_editorial(html, fake):
 
 
 def test_time_limit(html, fake):
-    assert get_time_limit(fake({"/problem/x": html("problem.html")}), "x") == 2.5
+    page = html("problem.html")
+    assert get_time_limits(fake({"/problem/x": page}), "x") == {"": 2.5}
+    # Chữ trong thân đề do người khác viết, không được lẫn vào giới hạn thật
+    fake_limit = page.replace('<div class="content-description', '<p>- Time limit: 99s</p><div class="content-description')
+    assert fake_limit != page and get_time_limits(fake({"/problem/x": fake_limit}), "x") == {"": 2.5}
+
+
+def test_language_limits_and_attempts_left(html):
+    def limits(cls, value):
+        return (f'<div class="problem-lang-limits"><div class="lang-limit"><span class="lang-name">Python 3</span> '
+                f'<span class="{cls}">{value}</span></div></div>')
+    page = html("problem.html").replace("2.5s</span>\n</div>", "2.5s</span>\n</div>" + limits("lang-tl", "10.0s"))
+    page = page.replace("512M</span>\n</div>", "512M</span>\n</div>" + limits("lang-ml", "1G"))
+    page = page.replace("<body>", '<body><div class="submissions-left">\n 3 submissions left\n</div>')
+    text = parse_problem(page, "x")
+    assert "- Time limit: 2.5s\n- Time limit (Python 3): 10.0s\n- Memory limit: 512M\n- Memory limit (Python 3): 1G\n" in text
+    assert "- Contest: 3 submissions left" in text and "submissions left" not in parse_problem(html("problem.html"), "x")
 
 
 def test_contest_problems(html, fake):
-    problems = list_problems(fake({"/contest/c": html("contest.html")}), "c")
-    assert problems[0] == {"code": "vnoicup25_r1_a", "name": "Upin and Ipin", "time_limit": "1.0",
-                           "memory_limit": "256M", "points": "500"}
+    problems, notices = list_problems(fake({"/contest/c": html("contest.html")}), "c")
+    assert problems[0] == {"label": "1", "code": "vnoicup25_r1_a", "name": "Upin and Ipin", "time_limit": "1.0",
+                           "memory_limit": "256M", "points": "500", "progress": None, "editorial": True}
+    assert notices == []
     assert problems[2]["time_limit"] == "1.5"
 
 
 def test_contest_problems_logged_in_icpc(fake):
     """Đăng nhập: thêm cột ✓ có link submissions. ICPC: không có cột Points."""
-    page = """<div class="contest-problems"><table><thead><tr><th>#</th><th><i></i></th><th>Problem</th>
-      <th>Time limit</th><th>Memory limit</th></tr></thead><tbody><tr><td>A</td>
-      <td><a href="/problem/aa/submissions/me/"><i></i></a></td><td><a href="/problem/aa">Bài A</a></td>
-      <td>2.0</td><td>512M</td></tr></tbody></table></div>"""
-    assert list_problems(fake({"/contest/c": page}), "c") == [
-        {"code": "aa", "name": "Bài A", "time_limit": "2.0", "memory_limit": "512M", "points": "?"}]
+    assert list_problems(fake({"/contest/c": ICPC}), "c")[0][0] == {
+        "label": "A", "code": "aa", "name": "Bài aa", "time_limit": "2.0", "memory_limit": "512M", "points": None,
+        "progress": "đã AC", "editorial": False}
+
+
+def _row(label, code, icon):
+    return (f'<tr><td>{label}</td><td><a href="/problem/{code}/submissions/me/"><i class="{icon}"></i></a></td>'
+            f'<td><a href="/problem/{code}">Bài {code}</a></td><td>2.0</td><td>512M</td></tr>')
+
+
+# Dựng theo templates/contest/contest.html của VNOJ
+ICPC = ('<div class="contest-problems"><table><thead><tr><th>#</th><th><i class="fa fa-check"></i></th><th>Problem</th>'
+        '<th>Time limit</th><th>Memory limit</th></tr></thead><tbody>'
+        + _row("A", "aa", "solved-problem-color fa fa-check-circle") + _row("B", "bb", "attempted-problem-color fa fa-lock")
+        + _row("C", "cc", "unsolved-problem-color fa fa-lock") + "</tbody></table></div>")
+NOTICE = ('<div class="contest-clartifications"><table id="contest-clartifications"><thead><tr><th>When</th><th>Problem</th>'
+          '<th>Description</th></tr></thead><tbody><tr><td>Dec. 26, 2026, 9:05</td><td><a href="/problem/bb">Bài bb</a></td>'
+          '<td><p>Giới hạn đúng là ~n \\le 10^5~, xem <a href="/post/1">ở đây</a></p></td></tr>'
+          '<tr><td colspan="3">dòng lạ</td></tr></tbody></table></div>')
+
+
+def test_contest_progress_and_notices(html, fake, monkeypatch):
+    s = fake({"/contest/c": ICPC + NOTICE, "/contest/old": html("contest.html")})
+    monkeypatch.setattr(server, "make_session", lambda **kwargs: s)
+    text = server.vnoi_list_problems("c")
+    assert text.startswith("[Nội dung lấy từ VNOI") and text.split("\n\n", 1)[1].splitlines() == [
+        "A | aa | Bài aa | 2.0s | 512M | đã AC", "B | bb | Bài bb | 2.0s | 512M | đã nộp, chưa AC",
+        "C | cc | Bài cc | 2.0s | 512M | chưa nộp", "", "Thông báo của ban tổ chức:",
+        "- Dec. 26, 2026, 9:05 | Bài bb | Giới hạn đúng là ~n \\le 10^5~, xem [ở đây](https://oj.vnoi.info/post/1)"]
+    assert len(s.gets) == 1
+    assert server.vnoi_list_problems("old").splitlines()[0] == (
+        "1 | vnoicup25_r1_a | Upin and Ipin | 1.0s | 256M | 500đ | có lời giải")
 
 
 def test_search(html, fake):
@@ -267,7 +310,7 @@ def test_pdf_statement(fake):
     md = parse_problem(PDF, "x")
     assert "**Đề ở dạng PDF:** https://oj.vnoi.info/x.pdf" in md and "Đọc từ stdin." in md
     assert "Request clarification" not in md and "Thông báo" in md
-    assert get_time_limit(fake({"/problem/x": PDF}), "x") == 2.0
+    assert get_time_limits(fake({"/problem/x": PDF}), "x")[""] == 2.0
     with pytest.raises(VnoiError, match="Không đọc được đề bài"):
         parse_problem('<div class="problem-title"><h2>T</h2></div><div class="content-description"><hr></div>', "x")
 

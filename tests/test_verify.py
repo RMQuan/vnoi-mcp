@@ -279,3 +279,25 @@ def test_role(judge, tmp_path, expect, role):
     if role == "chưa rõ":
         out = judge.run()
         assert "| 101 (std.cpp) | chưa rõ | AC |" in out and "cần thêm test" not in out
+
+
+def test_preview_says_when_the_form_is_closed(judge):
+    judge.session.routes["/problem/abc/submit"] = submit_form(closed="This problem does not have test data.")
+    with pytest.raises(VnoiError, match="does not have test data"):
+        preview_solutions(judge.session, judge.path)
+
+
+def test_pretest_match_is_provisional(judge):
+    judge.session.routes["/submission/101"] = GOOD.replace("Execution Results", "Pretest Execution Results")
+    assert judge.run().startswith("Tất cả 3 lời giải khớp kỳ vọng (MỚI TRÊN PRETEST")
+
+
+def test_unreadable_history_never_leads_to_a_second_submission(judge, monkeypatch):
+    lose_the_reply(judge, monkeypatch)
+    def unreadable(*args):
+        raise VnoiError("không đọc được giờ nộp")
+    monkeypatch.setattr(vnoi_verify, "find_lost_submission", unreadable)
+    judge.session.clock_skew = 3600.0         # chờ bao lâu cũng không tự nộp lại
+    with pytest.raises(VnoiError, match="không đọc được giờ nộp"):
+        judge.run()
+    assert len(judge.sent) == 1

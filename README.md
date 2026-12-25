@@ -96,7 +96,7 @@ These work without logging in, as long as the page is public.
 |---|---|
 | `vnoi_search_problems` | Finds problems by name, code, topic, source and points; optionally only those with an editorial or that you haven't solved |
 | `vnoi_list_contests` | Lists running, upcoming and finished contests, filtered by name or tag |
-| `vnoi_list_problems` | Lists the problems of a contest with their limits and points |
+| `vnoi_list_problems` | Lists the problems of a contest with their limits and points, which ones you have solved, and the organisers' announcements |
 | `vnoi_get_problem` | Returns the full statement as Markdown: limits, I/O files, formulas, samples, image links. PDF statements are read too, see [PDF statements](#pdf-statements) |
 | `vnoi_view_pdf` | Shows pages of a PDF statement as images, for drawings, scans and formulas |
 | `vnoi_get_samples` | Returns the samples exactly as written (in PDFs, spacing may differ), or saves them as `.in` and `.out` files so your code can be tested before submitting |
@@ -201,7 +201,8 @@ Then ask your assistant to verify it. `vnoi_preview_solutions` first shows the a
 Here the greedy solution is wrong but still gets AC, so the tests need another case. The last table shows which tests reject which wrong solution.
 
 - **Every solution is a real submission.** They are sent one at a time, because VNOJ limits how many can wait in the queue.
-- **It can be interrupted.** Progress is saved in a `.state.json` file next to the `.toml`, so calling it again continues without submitting twice. Two runs of the same file can't overlap.
+- **It can be interrupted.** Progress is saved in a `.state.json` file next to the `.toml`, so calling it again continues where it stopped. If a reply was lost, the solution is sent again only when a minute has passed and your history shows it never arrived. Two runs of the same file can't overlap.
+- **Pretests are not final.** In a contest that only runs pretests, the report says so. Call it again after the system tests to get the final result; nothing is submitted again.
 - **A partial expectation is fine.** With only `{B1 = "AC"}`, the solution is checked but counted as neither correct nor wrong.
 - **After changing the tests**, run it with `rerun` to submit everything again.
 
@@ -269,6 +270,8 @@ Put these in `.env` for a local clone, or in the `env` block of your client's co
 | `chưa nộp lại để tránh trùng` | A reply from VNOI was lost. Call the check again after the number of seconds it gives |
 | `Cookie VNOI_SESSION có ký tự lạ` | The cookie was copied wrongly. Copy it again, or remove `VNOI_SESSION` and log in |
 | `KHÔNG RÕ bài đã được nộp hay chưa` | The connection dropped. Check your submissions before trying again |
+| `Chưa nộp: VNOI đang không cho nộp bài này` | The problem has no test data or no judge right now. Nothing was sent |
+| `(mới chấm pretest)` | The system tests haven't run yet, so an AC can still change |
 | `VNOI từ chối bài nộp (HTTP 403)` | The language isn't allowed for this problem, or Cloudflare blocked the request |
 | `cần mã truy cập hoặc đồng ý điều khoản` | Join that contest in your browser instead |
 

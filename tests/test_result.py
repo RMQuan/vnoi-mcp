@@ -21,6 +21,7 @@ def test_batches_and_summary():
     assert "  Test 1-4: AC | tối đa 0.040s | tối đa 680.00 KB" in text
     assert "  Test 3: TLE | >1.000s | 680.00 KB" in text
     assert "  Test 4: SC (bỏ qua)" in text
+    assert "VNOI tính" not in text            # 50/100 và 0.5/1.0 là cùng một tỉ lệ
     assert "Input:\n```\n1 2\n3\n```" in text
 
 
@@ -138,3 +139,52 @@ def test_program_output_cannot_fake_the_verdict():
     r = parse_submission(graded(case(1, "WA", details=fake_labels), score="0/100"))
     assert (r["verdict"], r["score"]) == ("WA", "0/100")
     assert parse_submission(graded(case(1)).replace("Final score:", "Final pretest score:"))["score"] == "50/100"
+
+
+def test_long_runs_of_skipped_tests_are_folded():
+    r = parse_submission(graded(batch(1, "0/50", case(1), case(2, "WA", details=DETAILS), *[case(i, "SC") for i in range(3, 100)]),
+                                batch(2, "0/50", case(1, "SC"), case(2, "SC"))))
+    lines = format_result("9", r).splitlines()
+    assert "  Test 3-99: SC (bỏ qua)" in lines and len(lines) < 25
+    assert "  Test 2: SC (bỏ qua)" in lines   # chỉ có hai test thì ghi từng dòng
+    assert format_result("9", r, full=True).count("SC (bỏ qua)") == 99
+
+
+# Đề có cả test lẻ và batch: VNOJ dùng chung một bộ đếm nên batch ở giữa mang số 2
+LOOSE_AND_BATCHED = graded(case(1, "WA", points="0/25"), batch(2, "50/50", case(1), case(2)), case(3, points="25/25"), score="75/100",
+                           awarded="0.75/1.0")
+
+
+def test_tests_outside_batches_are_not_lost():
+    r = parse_submission(LOOSE_AND_BATCHED)
+    assert r["verdict"] == "WA" and [(b["batch"], len(b["cases"])) for b in r["batches"]] == [(None, 1), (2, 2), (None, 1)]
+    text = format_result("9", r)
+    assert text.startswith("Submission 9: WA | 75/100 điểm | sai đầu tiên: test 1 (WA)")
+    assert text.index("Test 1: WA") < text.index("Batch #2 (50/50 điểm)") < text.index("Test 3: AC")
+    assert format_test("9", r, "1").startswith("Submission 9 | Test 1: WA")
+    assert format_test("9", r, "2.1").startswith("Submission 9 | Batch #2 Test 1: AC")
+    for test, message in (("2", "chia batch"), ("1.1", "không có test 1.1")):
+        with pytest.raises(VnoiError, match=message):
+            format_test("9", r, test)
+    # Test sai nằm sau batch cũng phải thấy
+    after = parse_submission(graded(batch(1, "50/50", case(1)), case(2, "TLE", points="0/50")))
+    assert after["verdict"] == "TLE" and first_failure(after)[1]["test"] == 2
+
+
+def test_points_that_vnoi_awards():
+    def head(**kwargs):
+        return format_result("9", parse_submission(graded(case(1, "WA", points="3/10"), **kwargs))).splitlines()[0]
+    assert " | 3/10 điểm (VNOI tính 0.000/500.000) | " in head(score="3/10", awarded="0.000/500.000")
+    assert "(VNOI tính 0.000/0.010)" in head(score="45/100", awarded="0.000/0.010")
+    for score, awarded in (("0/10", "0.000/0.010"), ("1,000/2,000", "50/100"), ("45/100", "0.005/0.010"),
+                           ("9.919/10", "1.934/1.950"), ("0.333/1", "166.667/500"), ("0/0", "0.000/1.000")):
+        assert "VNOI tính" not in head(score=score, awarded=awarded), (score, awarded)
+    r = parse_submission(graded(case(1)).replace("(0.5/1.0 points)", ""))
+    assert (r["score"], r["awarded"]) == ("50/100", None) and "50/100 điểm" in format_result("9", r)
+
+
+def test_pretest_is_not_a_final_result():
+    passed = dict(score="1/1", awarded="500/500")
+    text = format_result("9", parse_submission(graded(case(1), pretest=True, **passed)))
+    assert text.startswith("Submission 9: AC (mới chấm pretest) | 1/1 điểm\n⚠ Đây CHƯA phải kết quả cuối")
+    assert "pretest" not in format_result("9", parse_submission(graded(case(1), **passed)))

@@ -17,12 +17,12 @@ from pathlib import Path
 
 import requests
 
-from vnoi_compare import MAX_SUBMISSIONS, batch_status, compare, safe_time_limit
+from vnoi_compare import MAX_SUBMISSIONS, batch_status, compare, safe_time_limits
 from vnoi_contest import check_contest
 from vnoi_result import MAX_WAIT, SEVERITY, wait_graded
 from vnoi_session import VnoiError, current_user, server_now, write_atomically
-from vnoi_submit import (UncertainSubmission, find_lost_submission, read_source, resolve_language, submit_form,
-                         submit_problem)
+from vnoi_submit import (UncertainSubmission, check_form, find_lost_submission, read_source, resolve_language,
+                         submit_form, submit_problem)
 
 SETTLE = 60                                   # số giây chờ trước khi tin rằng một lần nộp mất phản hồi đã không tới nơi
 NOT_AC = "!AC"
@@ -199,6 +199,7 @@ def preview_solutions(s: requests.Session, manifest_path: str, rerun: bool = Fal
     problem, solutions = load_manifest(manifest)
     state, form = _open_state(manifest, problem, fresh=rerun), submit_form(s, problem)
     check_contest(s, form)
+    check_form(form)
     lines, new = [], 0
     for sol in solutions:
         entry = state.get(sol)
@@ -251,7 +252,9 @@ def verify_solutions(s: requests.Session, manifest_path: str, rerun: bool = Fals
         return "\n".join([f"CHƯA XONG: {len(done)}/{len(solutions)} lời giải.{waiting} "
                           "Hãy gọi lại vnoi_verify_solutions với cùng manifest_path và rerun=False để làm tiếp.", *lines])
 
-    table = compare({sid: (sol.role, result) for sol, sid, result in done}, safe_time_limit(s, problem),
+    table = compare({sid: (sol.role, result) for sol, sid, result in done}, safe_time_limits(s, problem),
                     {sid: sol.name for sol, sid, _ in done})
     head = f"{bad}/{len(solutions)} lời giải KHÔNG khớp kỳ vọng" if bad else f"Tất cả {len(solutions)} lời giải khớp kỳ vọng"
+    if any(result["pretest"] for _, _, result in done):
+        head += " (MỚI TRÊN PRETEST: gọi lại sau khi VNOI chấm system test để có kết quả cuối)"
     return "\n".join([head, *lines, "", table])

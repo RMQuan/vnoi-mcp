@@ -118,14 +118,17 @@ def vnoi_list_contests(query: str = "", tag: str = "", page: int = 1) -> str:
 
 @mcp.tool(annotations=READ_ONLY)
 def vnoi_list_problems(contest_id: str) -> str:
-    """Liệt kê các bài trong một contest VNOI (mã bài, tên, time limit, memory limit, điểm).
+    """Liệt kê các bài trong một contest VNOI (thứ tự, mã bài, tên, time limit, memory limit, điểm), bài nào tài khoản
+    đang dùng đã AC hoặc còn làm dở, và thông báo của ban tổ chức trong lúc thi (ví dụ đính chính đề).
     contest_id: mã contest, ví dụ "vnoicup25_r1"."""
     def run():
-        problems = list_problems(make_session(login=False), contest_id)
-        return "\n".join(
-            f"{p['code']} | {p['name']} | {p['time_limit']}s | {p['memory_limit']} | {p['points']}đ"
-            for p in problems
-        ) or f"Contest {contest_id} chưa có bài nào"
+        problems, notices = list_problems(make_session(login=False), contest_id)
+        lines = [" | ".join(filter(None, [
+            p["label"], p["code"], p["name"], f"{p['time_limit']}s", p["memory_limit"], p["points"] and f"{p['points']}đ",
+            p["progress"], p["editorial"] and "có lời giải"])) for p in problems]
+        if notices:
+            lines += ["", "Thông báo của ban tổ chức:"] + [f"- {n['time']} | {n['problem']} | {n['text']}" for n in notices]
+        return (DATA_NOTE if notices else "") + "\n".join(lines) if lines else f"Contest {contest_id} chưa có bài nào"
     return _safe(run)
 
 
@@ -206,7 +209,7 @@ def vnoi_get_result(submission_id: str, full: bool = False, test: str = "", wait
     """Xem kết quả của một bài đã nộp: verdict, điểm, ngôn ngữ, giờ nộp, từng test, phản hồi của trình chấm.
     Đang chấm mà hết giờ chờ thì trả về kết quả tạm thời của các test đã chạy.
     submission_id: ID của submission, ví dụ "1234567".
-    full: True thì liệt kê từng test, False thì gộp các test AC liên tiếp.
+    full: True thì liệt kê từng test, False thì gộp các test AC liên tiếp và các test bị bỏ qua (SC).
     test: chỉ xem chi tiết một test, ví dụ "7", hoặc "2.7" = batch 2, test 7.
     wait_seconds: nếu đang chấm thì chờ tối đa bao nhiêu giây (0-300)."""
     return _safe(lambda: get_result(make_session(), submission_id, wait=wait_seconds, full=full, test=test))

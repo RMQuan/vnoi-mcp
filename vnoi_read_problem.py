@@ -1,17 +1,40 @@
 import re
 
 import requests
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 
 from vnoi_history import has_next_page
+from vnoi_read_statement import to_markdown
 from vnoi_session import BASE_URL, LOGIN_ERROR, VnoiError, fetch, logged_out, make_session, plain, url_for
 
 # Chỉ khớp link tới chính bài đó, không khớp /problem/<mã>/submissions/...
 PROBLEM_HREF = re.compile(r"^/problem/([^/]+)/?$")
+# Màu của biểu tượng cạnh tên bài. Hình thì không dùng được, vì bài chưa công khai luôn là hình ổ khóa.
+PROGRESS = {"solved-problem-color": "đã AC", "attempted-problem-color": "đã nộp, chưa AC", "unsolved-problem-color": "chưa nộp"}
 
 
-def list_problems(s: requests.Session, contest_id: str) -> list[dict]:
-    """Lấy danh sách bài trong một contest"""
+def _progress(tr: Tag) -> str | None:
+    """Tài khoản đang dùng đã làm bài này tới đâu, None nếu trang không ghi (chưa đăng nhập)"""
+    classes = {cls for icon in tr.select("i") for cls in icon.get("class") or []}
+    return next((text for cls, text in PROGRESS.items() if cls in classes), None)
+
+
+def _notices(soup: BeautifulSoup) -> list[dict]:
+    """Thông báo của ban tổ chức trong lúc thi, ví dụ đính chính đề (VNOJ viết sai chính tả id của bảng này)"""
+    notices = []
+    for tr in soup.select("table#contest-clartifications tbody > tr"):
+        cells = tr.find_all("td", recursive=False)
+        if len(cells) != 3:
+            continue
+        when, problem, text = cells
+        text.name = "div"                     # để nguyên <td> thì markdownify coi là ô bảng và thêm dấu "|"
+        notices.append({"time": when.get_text(" ", strip=True), "problem": problem.get_text(" ", strip=True),
+                        "text": to_markdown(text)})
+    return notices
+
+
+def list_problems(s: requests.Session, contest_id: str) -> tuple[list[dict], list[dict]]:
+    """Trả về (các bài, các thông báo của ban tổ chức) của một contest"""
     soup = BeautifulSoup(fetch(s, url_for("contest", contest_id)), "html.parser")
     box = soup.find("div", class_="contest-problems")
     if box is None:
@@ -27,13 +50,16 @@ def list_problems(s: requests.Session, contest_id: str) -> list[dict]:
             continue
         cells = dict(zip(headers, (td.get_text(" ", strip=True) for td in tr.find_all("td"))))
         problems.append({
+            "label": cells.get("#", ""),
             "code": PROBLEM_HREF.match(link["href"]).group(1),
             "name": link.get_text(strip=True),
             "time_limit": cells.get("Time limit", "?"),
             "memory_limit": cells.get("Memory limit", "?"),
-            "points": cells.get("Points", "?"),
+            "points": cells.get("Points"),
+            "progress": _progress(tr),
+            "editorial": tr.find("a", href=re.compile(r"^/problem/[^/]+/editorial/?$")) is not None,
         })
-    return problems
+    return problems, _notices(soup)
 
 
 def _pick(soup: BeautifulSoup, select: str, wanted: str, what: str) -> dict[str, str]:
@@ -167,5 +193,5 @@ def list_contests(s: requests.Session, query: str = "", tag: str = "", page: int
 
 
 if __name__ == "__main__":
-    for p in list_problems(make_session(login=False), "vnoicup25_r1"):
+    for p in list_problems(make_session(login=False), "vnoicup25_r1")[0]:
         print(f"{p['code']} — {p['name']} ({p['time_limit']}s, {p['memory_limit']}, {p['points']}đ)")

@@ -36,10 +36,11 @@ def batch(n, points, *cases, status="", spinner=False):
             f'<table class="submissions-status-table">{"".join(cases)}</table></div><br>')
 
 
-def graded(*parts, score="50/100", problem="abc"):
-    return page("<h3>Execution Results</h3><br>" + "".join(parts)
-                + f"<br><b>Resources:</b> <span>0.009s,</span> 1 MB<br><b>Final score:</b> {score} (0.5/1.0 points)<br>",
-                problem=problem)
+def graded(*parts, score="50/100", problem="abc", awarded="0.5/1.0", pretest=False):
+    """awarded: điểm VNOI tính cho cả bài, khác với score là tổng điểm của các test"""
+    return page(f"<h3>{'Pretest ' if pretest else ''}Execution Results</h3><br>" + "".join(parts)
+                + f"<br><b>Resources:</b> <span>0.009s,</span> 1 MB<br><b>Final {'pretest ' if pretest else ''}score:</b> "
+                  f"{score}\n ({awarded} points)<br>", problem=problem)
 
 
 # Chép từ trang thật của một bài bị hủy trước khi chạy test: không có chữ nào nói là đã hủy
@@ -48,12 +49,15 @@ NOT_RUN = page('<h3>Execution Results</h3><br><div><div class="alert alert-warni
                'further evaluation.</div></div>')
 
 
-def submit_form(contest: str = "") -> str:
+def submit_form(contest: str = "", closed: str = "", no_attempts_left: bool = False) -> str:
+    """closed: câu VNOI ghi thay cho ô chọn ngôn ngữ và nút nộp khi không cho nộp (templates/problem/submit-form.html)"""
     info = f'<div id="contest-info"><a href="/contest/{contest}">C - <div>1:00</div></a></div>' if contest else ""
-    return (f'<html><body>{info}<form><input name="csrfmiddlewaretoken" value="tok">'
-            '<select id="id_language" name="language"><option value="4">C++17</option>'
-            '<option value="14">C++20</option><option value="9">Python 3</option>'
-            '<option value="30">Pascal</option></select></form></body></html>')
+    controls = f'<hr><span style="color: red">{closed}</span>' if closed else (
+        '<select id="id_language" name="language"><option value="4">C++17</option>'
+        '<option value="14">C++20</option><option value="9">Python 3</option>'
+        '<option value="30">Pascal</option></select><div class="submit-bar">'
+        f'<input type="submit" value="Submit!" class="button" {"disabled" if no_attempts_left else ""}></div>')
+    return f'<html><body>{info}<form><input name="csrfmiddlewaretoken" value="tok">{controls}</form></body></html>'
 
 
 def contest_page(status: str, inside: str = "", button: str = "", label: str = "Virtual join", login: bool = True) -> str:
