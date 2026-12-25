@@ -28,7 +28,7 @@ class _StatementConverter(MarkdownConverter):
         return super().convert_br(el, text, parent_tags)
 
 
-def _to_markdown(div: Tag) -> str:
+def to_markdown(div: Tag) -> str:
     """Đổi phần thân đề (HTML) sang Markdown"""
     for tag, attr in (("img", "src"), ("a", "href")):
         for el in div.find_all(tag, attrs={attr: True}):
@@ -65,6 +65,26 @@ def _body(soup: BeautifulSoup) -> Tag | None:
     return first if first.name == "div" and not embedded else outer
 
 
+def _info(soup: BeautifulSoup) -> list[tuple[str, str]]:
+    """Khung thông tin cạnh đề: (tên, giá trị), ví dụ ("Time limit", "1.0s")"""
+    info = []
+    for entry in soup.select("div.problem-info-entry"):
+        name, value = entry.select_one(".pi-name"), entry.select_one(".pi-value")
+        if not name or not value:
+            continue
+        label = name.get_text(strip=True).rstrip(":")
+        info.append((label, value.get_text(" ", strip=True)))
+        # Ngôn ngữ có giới hạn riêng thì trang ghi trong một khung ngay dưới dòng time limit / memory limit
+        box = entry.find_next_sibling()
+        if box and "problem-lang-limits" in (box.get("class") or []):
+            info += [(f"{label} ({row.select_one('.lang-name').get_text(' ', strip=True)})",
+                      row.select_one(".lang-tl, .lang-ml").get_text(" ", strip=True)) for row in box.select(".lang-limit")]
+    left = soup.select_one(".submissions-left")       # chỉ có khi đang trong contest giới hạn số lần nộp
+    if left:
+        info.append(("Contest", left.get_text(" ", strip=True)))              # "3 submissions left"
+    return info
+
+
 def parse_problem(html: str, code: str) -> str:
     soup = BeautifulSoup(html, "html.parser")
     title = soup.select_one("div.problem-title h2")
@@ -72,16 +92,12 @@ def parse_problem(html: str, code: str) -> str:
     if title is None or body is None:
         raise VnoiError(f"Không đọc được đề bài {code} (sai mã hoặc không có quyền xem?)")
 
-    info = []
-    for entry in soup.select("div.problem-info-entry"):
-        name, value = entry.select_one(".pi-name"), entry.select_one(".pi-value")
-        if name and value:
-            info.append(f"- {name.get_text(strip=True)} {value.get_text(' ', strip=True)}")
+    info = [f"- {name}: {value}" for name, value in _info(soup)]
     langs = soup.select_one("#allowed-langs .toggled")
     if langs:
         info.append(f"- Allowed languages: {langs.get_text(' ', strip=True)}")
 
-    return f"# {title.get_text(strip=True)} ({code})\n\n" + "\n".join(info) + "\n\n" + _to_markdown(body)
+    return f"# {title.get_text(strip=True)} ({code})\n\n" + "\n".join(info) + "\n\n" + to_markdown(body)
 
 
 def _contest_warning(s: requests.Session, soup: BeautifulSoup) -> str:
@@ -261,13 +277,17 @@ def get_editorial(s: requests.Session, code: str) -> str:
         unsolved.decompose()
         warning = ("⚠ Bài này chưa được AC bằng tài khoản đang dùng. Theo luật VNOI, nộp lời giải của editorial khi chưa "
                    "tự giải được có thể bị cấm tài khoản: chỉ dùng để hiểu ý tưởng, KHÔNG nộp code chép từ đây.\n\n")
-    return f"{warning}# Editorial: {code}\n\n{_to_markdown(body)}"
+    return f"{warning}# Editorial: {code}\n\n{to_markdown(body)}"
 
 
-def get_time_limit(s: requests.Session, code: str) -> float | None:
-    """Time limit (giây) của bài, None nếu không đọc được"""
-    m = re.search(r"^- Time limit: ([\d.]+)s", parse_problem(fetch(s, url_for("problem", code)), code), re.M)
-    return float(m.group(1)) if m else None
+def get_time_limits(s: requests.Session, code: str) -> dict[str, float]:
+    """Time limit (giây): "" là giới hạn chung, các khóa khác là ngôn ngữ có giới hạn riêng"""
+    limits = {}
+    for name, value in _info(BeautifulSoup(fetch(s, url_for("problem", code)), "html.parser")):
+        label, seconds = re.fullmatch(r"Time limit(?: \((.+)\))?", name), re.match(r"([\d.]+)s", value)
+        if label and seconds:
+            limits[label.group(1) or ""] = float(seconds.group(1))
+    return limits
 
 
 if __name__ == "__main__":

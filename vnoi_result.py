@@ -1,6 +1,7 @@
 """Đọc trang /submission/<id>: chờ chấm, phân tích HTML và tóm tắt kết quả"""
 import re
 import time
+from itertools import groupby
 
 import requests
 from bs4 import BeautifulSoup, Tag
@@ -53,53 +54,58 @@ def _parse_details(tr: Tag) -> dict:
     return details
 
 
-def _parse_rows(el: Tag) -> list[dict]:
-    """Đọc các dòng test trong một vùng HTML"""
-    rows = []
-    for tr in el.select("tr.case-row"):
-        tds = tr.find_all("td")
-        time_span = tds[2].find("span")
-        seconds = None
-        if time_span and time_span.get("title"):
-            seconds = float(time_span["title"].rstrip("s"))
-            shown = f"{seconds:.3f}s"
-        else:                                 # TLE không có title, chữ dạng "[>1.000s,"
-            shown = tds[2].get_text(strip=True).strip("[,") or "-"
-        rows.append({
-            "test": int(re.search(r"\d+", tds[0].get_text()).group()),
-            "status": _status_of(tds[1].find("span")) or "?",
-            "feedback": _feedback_of(tds[1]),
-            "time": shown,
-            "seconds": seconds,
-            "memory": tds[3].get_text(" ", strip=True).rstrip("]").replace("\xa0", " ") or "-",
-            "points": tds[4].get_text(strip=True).strip("()") if len(tds) > 4 else None,
-            "details": _parse_details(tr),
-        })
-    return rows
+def _parse_row(tr: Tag) -> dict:
+    """Đọc một dòng test"""
+    tds = tr.find_all("td")
+    time_span = tds[2].find("span")
+    seconds = None
+    if time_span and time_span.get("title"):
+        seconds = float(time_span["title"].rstrip("s"))
+        shown = f"{seconds:.3f}s"
+    else:                                     # TLE không có title, chữ dạng "[>1.000s,"
+        shown = tds[2].get_text(strip=True).strip("[,") or "-"
+    return {
+        "test": int(re.search(r"\d+", tds[0].get_text()).group()),
+        "status": _status_of(tds[1].find("span")) or "?",
+        "feedback": _feedback_of(tds[1]),
+        "time": shown,
+        "seconds": seconds,
+        "memory": tds[3].get_text(" ", strip=True).rstrip("]").replace("\xa0", " ") or "-",
+        "points": tds[4].get_text(strip=True).strip("()") if len(tds) > 4 else None,
+        "details": _parse_details(tr),
+    }
+
+
+def _parse_batch(div: Tag, number: int) -> dict:
+    """Một batch. Tiêu đề nằm ngay trước <div>: <b>Batch #i</b>, "(25/25 points)" và có thể có verdict"""
+    header, status = "", None
+    for sib in div.previous_siblings:
+        if isinstance(sib, Tag):
+            if sib.name == "b":
+                shown = re.search(r"\d+", sib.get_text())
+                number = int(shown.group()) if shown else number
+            if sib.name in ("b", "div"):
+                break
+            status = status or _status_of(sib)
+        else:
+            header = str(sib) + header
+    m = re.search(r"\(\s*([\d.,]+/[\d.,]+)", header)
+    return {"batch": number, "points": m.group(1) if m else None, "status": status,
+            "cases": [_parse_row(tr) for tr in div.select("tr.case-row")]}
 
 
 def _parse_batches(box: Tag) -> list[dict]:
-    """Danh sách batch; bài không chia batch thì coi là một batch duy nhất có id None"""
-    divs = box.find_all("div", class_="batch-cases")
-    if not divs:
-        cases = _parse_rows(box)
-        return [{"batch": None, "points": None, "status": None, "cases": cases}] if cases else []
-
-    batches = []
-    for i, div in enumerate(divs, start=1):
-        # Phần tiêu đề nằm giữa <b>Batch #i</b> và <div>: "(25/25 points)" và có thể có verdict
-        header, status = "", None
-        for sib in div.previous_siblings:
-            if isinstance(sib, Tag):
-                if sib.name in ("b", "div"):
-                    break
-                status = status or _status_of(sib)
-            else:
-                header = str(sib) + header
-        m = re.search(r"\(\s*([\d.,]+/[\d.,]+)", header)
-        batches.append({"batch": i, "points": m.group(1) if m else None,
-                        "status": status, "cases": _parse_rows(div)})
-    return batches
+    """Các nhóm test theo đúng thứ tự trên trang. Test không thuộc batch nào nằm trong nhóm có batch=None.
+    Một đề có thể có cả hai loại, và VNOJ đánh số chung cho chúng: Test 1, Batch 2, Test 3."""
+    groups: list[dict] = []
+    for el in box.select("div.batch-cases, tr.case-row"):
+        if el.name == "div":
+            groups.append(_parse_batch(el, number=len(groups) + 1))
+        elif el.find_parent("div", class_="batch-cases") is None:
+            if not groups or groups[-1]["batch"] is not None:
+                groups.append({"batch": None, "points": None, "status": None, "cases": []})
+            groups[-1]["cases"].append(_parse_row(el))
+    return groups
 
 
 def parse_submission(html: str) -> dict:
@@ -125,7 +131,8 @@ def parse_submission(html: str) -> dict:
     # Chỉ tin các nhãn <b> của chính trang. Output của bài nộp cũng nằm trong vùng này và có thể in ra y hệt nhãn đó.
     labels = {b.get_text(" ", strip=True): b for b in box.find_all("b") if not b.find_parent(["pre", "table"])}
     final = labels.get("Final score:") or labels.get("Final pretest score:")
-    score = re.match(r"\s*([\d.,]+/[\d.,]+)", str(final.next_sibling or "")) if final else None
+    # "3/10 (0.000/500.000 points)": điểm cộng từ các test, rồi điểm VNOI thật sự tính cho bài
+    score = re.match(r"\s*([\d.,]+/[\d.,]+)(?:\s*\(\s*([\d.,]+/[\d.,]+))?", str(final.next_sibling or "")) if final else None
     result = {
         "problem": link["href"].split("/")[2] if link else None,
         "submitted": info[0] if info else None,
@@ -137,6 +144,8 @@ def parse_submission(html: str) -> dict:
                     or (box.find("h4") is not None and not title)),
         "verdict": None,
         "score": score.group(1) if score else None,
+        "awarded": score.group(2) if score else None,
+        "pretest": title.startswith("Pretest"),
         "message": "",
         "batches": _parse_batches(box),
     }
@@ -168,6 +177,14 @@ def first_failure(result: dict) -> tuple[dict, dict] | None:
     return None
 
 
+def _awarded_differs(score: str, awarded: str) -> bool:
+    """Điểm VNOI tính cho bài có lệch với tỉ lệ điểm test không. Trang làm tròn cả hai tới 3 chữ số thập phân,
+    nên 45/100 của bài 0.01 điểm hiện thành 0.005/0.010 và vẫn phải coi là khớp."""
+    (got, total), (real, real_total) = ([float(x.replace(",", "")) for x in text.split("/")] for text in (score, awarded))
+    scale = real_total / total if total else 0
+    return abs(got * scale - real) > 0.001 * (1 + scale)
+
+
 def test_name(batch: dict, case: dict) -> str:
     return f"batch {batch['batch']}, test {case['test']}" if batch["batch"] else f"test {case['test']}"
 
@@ -194,26 +211,25 @@ def _format_details(details: dict, limit: int) -> list[str]:
 
 
 def _format_cases(cases: list[dict], indent: str, full: bool, first: dict | None) -> list[str]:
-    """Mỗi test một dòng; từ 3 test AC liên tiếp trở lên thì gộp lại cho đỡ tốn token"""
-    lines, i = [], 0
-    while i < len(cases):
-        j = i
-        while j < len(cases) and cases[j]["status"] == "AC":
-            j += 1
-        run = cases[i:j]
-        if len(run) >= 3 and not full:
+    """Mỗi test một dòng; từ 3 test AC hoặc 3 test SC liên tiếp trở lên thì gộp lại cho đỡ tốn token"""
+    lines = []
+    for status, group in groupby(cases, key=lambda c: c["status"]):
+        run = list(group)
+        if len(run) >= 3 and status in PASSED and not full:
+            line = f"{indent}Test {run[0]['test']}-{run[-1]['test']}: "
+            if status == "SC":
+                lines.append(line + "SC (bỏ qua)")
+                continue
             slowest = max(run, key=lambda c: c["seconds"] or 0)["time"]
             heaviest = max(run, key=lambda c: _memory_kb(c["memory"]))["memory"]
-            lines.append(f"{indent}Test {run[0]['test']}-{run[-1]['test']}: AC | tối đa {slowest} | tối đa {heaviest}")
-            i = j
+            lines.append(line + f"AC | tối đa {slowest} | tối đa {heaviest}")
             continue
-        c = cases[i]
-        line = indent + _format_case(c)
-        judge = c["details"].get(FEEDBACK)
-        if judge and c["status"] != "AC" and c is not first:      # test sai đầu tiên có phần chi tiết riêng
-            line += f" | {FEEDBACK}: " + " / ".join(judge.splitlines())[:150]
-        lines.append(line)
-        i += 1
+        for c in run:
+            line = indent + _format_case(c)
+            judge = c["details"].get(FEEDBACK)
+            if judge and status != "AC" and c is not first:       # test sai đầu tiên có phần chi tiết riêng
+                line += f" | {FEEDBACK}: " + " / ".join(judge.splitlines())[:150]
+            lines.append(line)
     return lines
 
 
@@ -230,20 +246,21 @@ def _format_batches(result: dict, full: bool) -> list[str]:
 
 
 def format_test(submission_id: str, result: dict, test: str) -> str:
-    """Chi tiết đúng một test. test: "7", hoặc "2.7" = batch 2, test 7"""
+    """Chi tiết đúng một test. test: "7" = test không thuộc batch nào, "2.7" = batch 2, test 7"""
     m = re.fullmatch(r"(?:(\d+)\.)?(\d+)", test.strip())
     if m is None:
         raise VnoiError(f'test phải có dạng "7" hoặc "2.7" (batch 2, test 7), nhận được {test!r}')
     batched = any(b["batch"] for b in result["batches"])
-    if batched and not m.group(1):
-        raise VnoiError(f'Bài này chia batch, hãy ghi test dạng "batch.test", ví dụ "1.{m.group(2)}"')
+    wanted = int(m.group(1)) if batched and m.group(1) else None
     for b in result["batches"]:
         for c in b["cases"]:
-            if c["test"] == int(m.group(2)) and b["batch"] == (int(m.group(1)) if batched else None):
-                where = f"Batch #{b['batch']} " if batched else ""
+            if c["test"] == int(m.group(2)) and b["batch"] == wanted:
+                where = f"Batch #{b['batch']} " if b["batch"] else ""
                 return "\n".join([f"Submission {submission_id} | {where}{_format_case(c)}"] + (
                     _format_details(c["details"], CLIP_ONE)
                     or ["VNOI không cho tài khoản này xem input/output của test."]))
+    if batched and wanted is None:
+        raise VnoiError(f'Bài này chia batch, hãy ghi test dạng "batch.test", ví dụ "1.{m.group(2)}"')
     raise VnoiError(f"Submission {submission_id} không có test {test}")
 
 
@@ -262,12 +279,19 @@ def format_pending(submission_id: str, result: dict, waited: int) -> str:
 def format_result(submission_id: str, result: dict, full: bool = False) -> str:
     """Dòng tổng kết, rồi từng batch/test, rồi chi tiết test sai đầu tiên (nếu được xem)"""
     head = f"Submission {submission_id}: {result['verdict'] or 'không có verdict'}"
+    if result["pretest"]:
+        head += " (mới chấm pretest)"
     if result["score"]:
         head += f" | {result['score']} điểm"
+        # Đề không cho điểm từng phần thì 3/10 vẫn là 0 điểm
+        if result["awarded"] and _awarded_differs(result["score"], result["awarded"]):
+            head += f" (VNOI tính {result['awarded']})"
     failure = first_failure(result)
     if failure:
         head += f" | sai đầu tiên: {test_name(*failure)} ({failure[1]['status']})"
     lines = [head]
+    if result["pretest"]:
+        lines.append("⚠ Đây CHƯA phải kết quả cuối: VNOI còn chấm system test, qua pretest vẫn có thể sai.")
     about = [x for x in (result["problem"], result["language"], result["submitted"]) if x]
     if about:
         lines.append(" | ".join(about))

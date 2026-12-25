@@ -49,6 +49,17 @@ def read_source(file_path: str) -> tuple[str, str]:
     return path.read_text(encoding="utf-8"), EXTENSIONS[path.suffix.lower()]
 
 
+def check_form(soup: BeautifulSoup) -> None:
+    """Báo lỗi khi trang nộp bài không cho nộp. Phải tự kiểm tra vì có trường hợp VNOI chỉ ẩn nút chứ không từ chối:
+    đề chưa có test thì bài gửi lên vẫn được nhận, rồi nằm đó không ai chấm."""
+    if soup.select_one("select[name=language] option[value]") is None:
+        reason = soup.find("span", style=re.compile(r"color:\s*red"))      # "This problem does not have test data."
+        raise VnoiError("Chưa nộp: VNOI đang không cho nộp bài này "
+                        f"({reason.get_text(strip=True) if reason else 'trang nộp bài không có ô chọn ngôn ngữ'})")
+    if soup.select_one(".submit-bar input[type=submit][disabled]"):
+        raise VnoiError("Chưa nộp: đã hết lượt nộp bài này trong contest")
+
+
 def resolve_language(soup: BeautifulSoup, language: str) -> tuple[str, str]:
     """Đổi tên ngôn ngữ ("cpp17", "C++17", "4") thành (ID, tên trên VNOI), đối chiếu với danh sách trong form nộp"""
     options = {o["value"]: o.get_text(strip=True)
@@ -73,12 +84,14 @@ def find_lost_submission(s: requests.Session, problem_id: str, code: str, langua
                          skip: Collection[str] = ()) -> str | None:
     """Tìm bài vừa nộp khi mất phản hồi: cùng mã nguồn, cùng ngôn ngữ và nộp sau thời điểm `since` (giờ của VNOI).
     Không lấy bừa bài mới nhất, vì đó có thể là một lần nộp khác. skip: các ID đã biết là của bài khác.
-    None nghĩa là chắc chắn không có trong lịch sử; không xem hết được thì báo lỗi."""
+    None nghĩa là chắc chắn không có trong lịch sử; không xem hết hoặc không đọc được giờ nộp thì báo lỗi."""
     rows, more = my_submissions(s, problem_id, language=language)
     recent = [r for r in rows if r["time"] and datetime.fromisoformat(r["time"]).timestamp() >= since - CLOCK_SLACK]
     for sub in reversed(recent):              # cũ trước, vì bài cần tìm được nộp ngay sau `since`
         if sub["id"] not in skip and _same_code(raw_source(s, sub["id"]), code):
             return sub["id"]
+    if any(r["time"] is None and r["id"] not in skip for r in rows):
+        raise VnoiError("không đọc được giờ nộp của một số bài trong lịch sử (VNOI có thể đã đổi giao diện)")
     if more and len(recent) == len(rows):
         raise VnoiError("có quá nhiều bài nộp sau đó nên không xem hết được")
     return None
@@ -111,6 +124,7 @@ def submit_problem(s: requests.Session, problem_id: str, code: str, language: st
     url = url_for("problem", problem_id, "submit")
     soup = submit_form(s, problem_id)
     check_contest(s, soup)
+    check_form(soup)
     lang_id, lang_name = resolve_language(soup, language)
     token = csrf_token(soup)
 

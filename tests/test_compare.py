@@ -84,3 +84,31 @@ def test_long_table_is_cut(fake, html):
     zigzag = graded(*[case(i, "WA" if i % 2 else "AC") for i in range(1, 101)])
     out = run(fake, html, {"1": zigzag}, [], ["1"])
     assert "(còn 60 dòng nữa" in out and len(out.splitlines()) < 60
+
+
+def test_tests_outside_batches_have_their_own_column(fake, html):
+    a = graded(case(1, "WA", points="0/1"), batch(2, "1/1", case(1)), case(3, points="1/1"))
+    b = graded(case(1, points="1/1"), batch(2, "0/1", case(1, "TLE")), case(3, points="1/1"))
+    out = run(fake, html, {"1": a, "2": b, "3": page("<h3>Compilation Error</h3><pre>x</pre>")}, [], ["1", "2", "3"])
+    assert "| Submission | Loại | Verdict | Test lẻ | B2 | Test sai | Chậm nhất |" in out
+    assert "| 1 | sai | WA | WA | AC | 1/3 |" in out and "| 2 | sai | TLE | AC | TLE | 1/3 |" in out
+    assert "| 3 | sai | CE | - | - | 0/0 |" in out
+    assert "| 1 | WA | AC |" in out and "| B2: 1 | AC | TLE |" in out
+
+
+def test_time_limit_of_each_language(fake, html):
+    own_limits = ('<div class="problem-lang-limits"><div class="lang-limit"><span class="lang-name">Python 3</span>'
+                  '<span class="lang-tl">10.0s</span></div></div>')
+    problem = html("problem.html").replace('2.5s</span>\n</div>', f'2.5s</span>\n</div>{own_limits}')
+    assert own_limits in problem
+    def ratio(language):
+        routes = {"/problem/abc": problem, "/submission/1": STD.replace("C++17", language)}
+        return compare_submissions(fake(routes), ["1"], [])
+    assert "1.500s / 10s (15% time limit)." in ratio("Python 3")
+    assert "time limit)" not in ratio("PyPy 3")            # có thể thuộc nhóm có giới hạn riêng: không đoán
+
+
+def test_pretest_results_are_marked(fake, html):
+    pretest = graded(case(1), pretest=True)
+    assert "mới chấm pretest" in run(fake, html, {"1": pretest}, ["1"], [])
+    assert "pretest" not in run(fake, html, {"1": STD}, ["1"], [])

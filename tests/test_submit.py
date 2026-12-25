@@ -148,3 +148,23 @@ def test_history_that_cannot_be_read_to_the_end_is_not_a_no(fake):
     routes["/problem/abc/submissions/me/"] += '<ul class="pagination"><li><a href="2">»</a></li></ul>'
     with pytest.raises(VnoiError, match="quá nhiều bài nộp"):
         find_lost_submission(fake(routes), "abc", "code khác", "C++17", 0)
+
+
+@pytest.mark.parametrize("form, message", [
+    (dict(closed="This problem does not have test data."), "This problem does not have test data"),
+    (dict(closed="No judge is available for this problem."), "No judge is available"),
+    (dict(no_attempts_left=True), "hết lượt nộp"),
+])
+def test_closed_form_is_not_posted(fake, form, message):
+    s = fake({FORM: submit_form(**form)}, OK)
+    with pytest.raises(VnoiError, match=f"Chưa nộp: .*{message}"):
+        submit_problem(s, "abc", CODE)
+    assert not s.posts
+
+
+def test_history_without_times_is_not_a_no(fake):
+    routes = history()
+    routes["/problem/abc/submissions/me/"] = routes["/problem/abc/submissions/me/"].replace("data-iso", "data-khac")
+    with pytest.raises(VnoiError, match="không đọc được giờ nộp"):
+        find_lost_submission(fake(routes), "abc", CODE, "C++17", 0)
+    assert find_lost_submission(fake(routes), "abc", CODE, "C++17", 0, skip={"777"}) is None
