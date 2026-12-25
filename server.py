@@ -1,16 +1,18 @@
 import argparse
 import sys
+from typing import Literal
 
 import requests
 from mcp.server import MCPServer
+from mcp.server.mcpserver import Image
 from mcp.types import ToolAnnotations
 
 from vnoi_compare import compare_submissions
 from vnoi_contest import join_contest, leave_contest
 from vnoi_history import MAX_PAGE_ROWS, local_time, my_submissions, problem_submissions, raw_source
 from vnoi_login import login, login_by_paste
-from vnoi_read_problem import list_problems, search_problems
-from vnoi_read_statement import get_editorial, get_problem, get_samples
+from vnoi_read_problem import list_contests, list_problems, search_problems
+from vnoi_read_statement import get_editorial, get_problem, get_samples, view_pdf
 from vnoi_result import get_result
 from vnoi_session import VnoiError, current_user, forget_session, hide_cookie, make_session
 from vnoi_setter import download_package, rejudge
@@ -63,15 +65,55 @@ def vnoi_check_login() -> str:
 
 
 @mcp.tool(annotations=READ_ONLY)
-def vnoi_search_problems(query: str, page: int = 1) -> str:
-    """Tìm bài trong kho bài VNOI theo tên hoặc mã bài.
-    query: từ khóa, ví dụ "dãy con tăng". page: trang kết quả, bắt đầu từ 1."""
+def vnoi_search_problems(query: str = "", topic: str = "", category: str = "", min_points: float | None = None,
+                         max_points: float | None = None, has_editorial: bool = False, unsolved: bool = False,
+                         sort: Literal["newest", "easiest", "hardest", "most_solved"] = "newest", page: int = 1) -> str:
+    """Tìm bài trong kho bài VNOI theo tên, mã, dạng bài, nguồn đề hoặc độ khó. Các điều kiện được kết hợp với nhau.
+    query: từ khóa trong tên hoặc mã bài, ví dụ "dãy con tăng".
+    topic: dạng bài theo cách gọi của VNOI, ví dụ "bao lồi", "segment tree". Không có thì tool liệt kê các dạng để chọn.
+    category: nguồn đề, ví dụ "ICPC", "HSG Quốc gia", "Free Contest".
+    min_points, max_points: khoảng điểm, từ 0.01 tới 2. Càng ít người AC thì điểm càng cao, nhưng bài mới hoặc bài ít người
+    làm cũng có thể vẫn ghi 0.01: xem thêm số người AC để biết bài có dễ thật không.
+    sort: newest, easiest và hardest (theo điểm), most_solved (nhiều người AC nhất).
+    has_editorial: chỉ lấy bài có lời giải. unsolved: chỉ lấy bài tài khoản này chưa AC (cần đăng nhập).
+    page: trang kết quả, mỗi trang 50 bài."""
     def run():
-        problems = search_problems(make_session(login=False), query, page)
+        problems, has_next, filters = search_problems(
+            make_session(login=unsolved), query, page, topic=topic, category=category, min_points=min_points,
+            max_points=max_points, has_editorial=has_editorial, unsolved=unsolved, sort=sort)
+        wanted = "; ".join([f"từ khóa {query!r}"] * bool(query.strip()) + filters)
         if not problems:
-            return f"Không tìm thấy bài nào với từ khóa {query!r}"
-        return "\n".join(f"{p['code']} | {p['name']} | {p['category']} | {p['points']}đ | "
-                         f"tỉ lệ AC {p['ac_rate']} | {p['solved']} người AC" for p in problems)
+            return f"Không tìm thấy bài nào ({wanted or 'không có điều kiện'}, trang {page})"
+        lines = [f"Lọc theo: {wanted}"] if filters else []
+        for p in problems:
+            lines.append(" | ".join([
+                p["code"], p["name"], p["category"], *([", ".join(p["types"])] if p["types"] else []), f"{p['points']}đ",
+                f"tỉ lệ AC {p['ac_rate']}", f"{p['solved']} người AC", *(["có lời giải"] if p["editorial"] else [])]))
+        if has_next:
+            lines.append(f"(Còn trang sau: page={page + 1})")
+        return "\n".join(lines)
+    return _safe(run)
+
+
+@mcp.tool(annotations=READ_ONLY)
+def vnoi_list_contests(query: str = "", tag: str = "", page: int = 1) -> str:
+    """Danh sách contest trên VNOI: đang diễn ra, sắp tới và đã kết thúc (mới nhất trước), kèm mã contest.
+    query: từ khóa trong tên hoặc mã contest. tag: nhãn của VNOI, ví dụ "ICPC", "Free Contest", "VNOI Cup".
+    page: trang của phần đã kết thúc, mỗi trang 20 contest."""
+    def run():
+        sections, has_next = list_contests(make_session(login=False), query, tag, page)
+        lines = []
+        for name, contests in sections.items():
+            if contests:
+                lines += [f"\n{name}:"] + [" | ".join(filter(None, [
+                    c["id"], c["name"], c["start"] and f"bắt đầu {c['start']}", c["length"], c["countdown"],
+                    ", ".join(c["labels"]), len(c["users"]) == 2 and "{} người thi, {} thi ảo".format(*c["users"])]))
+                    for c in contests]
+        if not lines:
+            return "Không tìm thấy contest nào"
+        if has_next:
+            lines.append(f"(Còn contest cũ hơn: page={page + 1})")
+        return "\n".join(lines).strip()
     return _safe(run)
 
 
@@ -94,9 +136,23 @@ def vnoi_get_problem(problem_code: str) -> str:
     định dạng Input/Output, subtask, test mẫu, giải thích, link hình ảnh) dạng Markdown.
     Công thức nằm giữa hai dấu ~, ví dụ ~a_i \\le 10^5~.
     Đề PDF cũng đọc được chữ, trừ hình vẽ và bản scan. Trong đó dấu \ufffd là công thức tool không đọc được:
-    phải xem file gốc hoặc hỏi người dùng, không được đoán.
+    phải xem trang gốc bằng vnoi_view_pdf hoặc hỏi người dùng, không được đoán.
     problem_code: mã bài, ví dụ "vnoicup25_r1_a"."""
     return _safe(lambda: DATA_NOTE + get_problem(make_session(login=False), problem_code))
+
+
+@mcp.tool(annotations=READ_ONLY, structured_output=False)
+def vnoi_view_pdf(problem_code: str, pages: str = "") -> list[str | Image] | str:
+    """Xem trang đề PDF dưới dạng ảnh. Dùng khi đề có hình vẽ, là bản scan, hoặc vnoi_get_problem trả về dấu \ufffd.
+    Ảnh tốn nhiều token hơn chữ, nên đọc bằng vnoi_get_problem trước rồi chỉ xem trang cần thiết.
+    problem_code: mã bài. pages: ví dụ "2" hoặc "1-3". Bỏ trống thì lấy các trang của bài này, tối đa 5 trang mỗi lần."""
+    def run():
+        intro, images = view_pdf(make_session(login=False), problem_code, pages)
+        out: list[str | Image] = [DATA_NOTE + intro]
+        for number, png in images:
+            out += [f"Trang {number}:", Image(data=png, format="png")]
+        return out
+    return _safe(run)
 
 
 @mcp.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True))
@@ -281,6 +337,7 @@ def giai_bai(problem_code: str) -> str:
     """Giải một bài trên VNOI: đọc đề, viết code, nộp, sửa tới khi AC"""
     return f"""Hãy giải bài {problem_code} trên VNOI.
 1. Đọc đề bằng vnoi_get_problem. Chú ý giới hạn, subtask và việc đọc/ghi bằng file hay stdin/stdout.
+   Đề PDF có hình vẽ hoặc dấu \ufffd thì xem thêm trang đó bằng vnoi_view_pdf.
 2. Nêu ngắn gọn thuật toán và độ phức tạp.
 3. Lưu code ra file. Nếu chạy được code trên máy thì lấy ví dụ bằng vnoi_get_samples (có save_dir), chạy thử cả các
    trường hợp biên. Đúng hết rồi mới nộp bằng vnoi_submit với file_path.

@@ -7,7 +7,8 @@ from bs4 import BeautifulSoup, Tag
 from markdownify import MarkdownConverter
 
 from vnoi_contest import competing_in
-from vnoi_pdf import PdfText, download, read_statement
+from vnoi_pdf import PdfText, download, open_pdf, page_list, read_statement
+from vnoi_pdf_view import draw_pages, parse_pages
 from vnoi_session import BASE_URL, VnoiError, fetch, make_session, url_for
 
 
@@ -37,6 +38,9 @@ def _to_markdown(div: Tag) -> str:
     if pdf:
         note = f"**Đề ở dạng PDF:** {urljoin(BASE_URL, pdf['data'])}\n\n"
         pdf.decompose()
+    for frame in div.find_all("iframe", src=True):            # ví dụ đề để trên Google Drive
+        note += f"**Nội dung nhúng từ trang khác, tool không đọc được, hãy mở link:** {urljoin(BASE_URL, frame['src'])}\n\n"
+        frame.decompose()
     # Tắt escape: công thức VNOJ dạng ~a_i \le 5~ mà bị thêm "\" thì sẽ sai
     text = _StatementConverter(
         heading_style="ATX", bullets="-",
@@ -47,13 +51,13 @@ def _to_markdown(div: Tag) -> str:
 
 
 def _body(soup: BeautifulSoup) -> Tag | None:
-    """Phần thân đề. Đề PDF không có thẻ <div> riêng mà đặt khung xem PDF ngay trong vùng ngoài."""
+    """Phần thân đề. Đề PDF hoặc đề nhúng từ trang khác không có thẻ <div> riêng mà nằm ngay trong vùng ngoài."""
     outer = soup.select_one("div.content-description")
     if outer is None:
         return None
-    if outer.find("object", recursive=False) is None:
+    if outer.select_one(":scope > object, :scope > iframe[src]") is None:
         return outer.find("div", recursive=False)
-    for extra in outer.select(":scope > iframe, :scope > hr, :scope > a.clarify"):
+    for extra in outer.select(":scope > iframe:not([src]), :scope > hr, :scope > a.clarify"):
         extra.decompose()
     return outer
 
@@ -86,15 +90,17 @@ def _contest_warning(s: requests.Session, soup: BeautifulSoup) -> str:
             "đang diễn ra là vi phạm luật VNOI: hãy báo người dùng, đừng giải.\n\n") if live else ""
 
 
-def _read_pdf(s: requests.Session, soup: BeautifulSoup, body: Tag, code: str) -> PdfText | None:
-    """Nội dung file PDF nhúng trong trang đề, None nếu trang không có PDF"""
+def _pdf_file(s: requests.Session, body: Tag) -> bytes | None:
+    """File PDF nhúng trong trang đề, None nếu trang không có"""
     pdf = body.find("object", attrs={"data": True})
-    if pdf is None:
-        return None
+    return download(s, urljoin(BASE_URL, pdf["data"])) if pdf else None
+
+
+def _read_pdf(data: bytes, soup: BeautifulSoup, code: str) -> PdfText:
     title = soup.select_one("div.problem-title h2")
     try:
-        return read_statement(download(s, urljoin(BASE_URL, pdf["data"])), title.get_text(strip=True) if title else "", code)
-    except (VnoiError, requests.RequestException):
+        return read_statement(data, title.get_text(strip=True) if title else "", code)
+    except VnoiError:
         raise
     except Exception as e:                    # file do nhiều phần mềm tạo ra, gặp dạng lạ thì vẫn phải trả về phần còn lại của đề
         raise VnoiError(f"tool không hiểu cấu trúc file ({type(e).__name__})") from e
@@ -106,13 +112,18 @@ def get_problem(s: requests.Session, code: str) -> str:
     statement = parse_problem(html, code)
     soup = BeautifulSoup(html, "html.parser")
     try:
-        pdf = _read_pdf(s, soup, _body(soup), code)
-    except (VnoiError, requests.RequestException) as e:
-        reason = e if isinstance(e, VnoiError) else "không tải được file"
-        statement += f"\n\n⚠ Không đọc được chữ trong PDF: {reason}. Hãy mở link PDF ở trên để xem đề."
+        data = _pdf_file(s, _body(soup))
+        pdf = _read_pdf(data, soup, code) if data else None
+    except requests.RequestException:
+        statement += "\n\n⚠ Không tải được file PDF, hãy thử lại hoặc mở link PDF ở trên để xem đề."
+    except VnoiError as e:
+        statement += (f"\n\n⚠ Không đọc được chữ trong PDF: {e}. "
+                      "Hãy xem ảnh các trang bằng vnoi_view_pdf, hoặc mở link PDF ở trên.")
     else:
         if pdf:
-            notes = ["Chữ dưới đây tách từ PDF: a_i là chỉ số dưới, 10^9 là số mũ, (a/b) là phân số. Không có hình vẽ.", *pdf.notes]
+            notes = ["Chữ dưới đây tách từ PDF: a_i là chỉ số dưới, 10^9 là số mũ, (a/b) là phân số.",
+                     f'Không có hình vẽ: đề nhắc tới hình thì xem bằng vnoi_view_pdf (bài này ở trang {page_list(pdf.pages)}).',
+                     *pdf.notes]
             statement += "\n\n" + "\n".join(f"> ⚠ {note}" for note in notes) + f"\n\n{pdf.markdown}"
     return _contest_warning(s, soup) + statement
 
@@ -180,7 +191,8 @@ def get_samples(s: requests.Session, code: str, save_dir: str = "") -> str:
     notes = ["Có khối ví dụ không ghép được chắc chắn nên đã bỏ qua, hãy đối chiếu với đề."] if unsure else []
     if not samples:
         try:
-            pdf = _read_pdf(s, soup, body, code)
+            data = _pdf_file(s, body)
+            pdf = _read_pdf(data, soup, code) if data else None
         except VnoiError as e:
             raise VnoiError(f"Không tách được ví dụ của bài {code}: {e}. Hãy đọc đề bằng vnoi_get_problem.") from e
         if pdf:
@@ -204,6 +216,34 @@ def get_samples(s: requests.Session, code: str, save_dir: str = "") -> str:
                 lines.append(f"\nVí dụ {i}, {kind}:\n```\n{text}{'' if text.endswith(chr(10)) else chr(10)}```")
     lines.append("\nBài có nhiều đáp án đúng thì output khác ví dụ chưa chắc là sai.")
     return "\n".join(lines)
+
+
+def view_pdf(s: requests.Session, code: str, pages: str = "") -> tuple[str, list[tuple[int, bytes]]]:
+    """Ảnh các trang của đề PDF: (lời dẫn, [(số trang, ảnh PNG)])"""
+    code = code.strip()
+    soup = BeautifulSoup(fetch(s, url_for("problem", code)), "html.parser")
+    body = _body(soup)
+    if body is None:
+        raise VnoiError(f"Không đọc được đề bài {code} (sai mã hoặc không có quyền xem?)")
+    data = _pdf_file(s, body)
+    if data is None:
+        raise VnoiError(f"Đề bài {code} không phải file PDF, hãy đọc bằng vnoi_get_problem")
+    with open_pdf(data) as doc:
+        total = len(doc)
+    if pages.strip():
+        wanted = parse_pages(pages, total)
+    else:
+        try:
+            wanted = _read_pdf(data, soup, code).pages
+        except VnoiError:                     # bản scan: không biết bài nằm ở đâu nên đưa cả file
+            wanted = list(range(1, total + 1))
+    images = draw_pages(data, wanted)
+    shown = [number for number, _ in images]
+    intro = f"{_contest_warning(s, soup)}Đề bài {code}: ảnh trang {page_list(shown)}, file có {total} trang."
+    left = [n for n in wanted if n not in shown]
+    if left:
+        intro += f' Chưa gửi hết, gọi tiếp với pages="{page_list(left)}".'
+    return intro, images
 
 
 def get_editorial(s: requests.Session, code: str) -> str:

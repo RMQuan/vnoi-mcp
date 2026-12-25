@@ -250,7 +250,7 @@ def test_get_problem_and_samples_read_the_pdf(web, tmp_path):
 
 @pytest.mark.parametrize("reply, reason", [
     ((200, {}, pdf([line(50, 700, 90, 700)])), "bản scan"), ((500, {}, b""), "HTTP 500"),
-    (requests.ConnectionError("x"), "không tải được"), ((200, {}, None), "không hiểu cấu trúc")])
+    (requests.ConnectionError("x"), "Không tải được"), ((200, {}, None), "không hiểu cấu trúc")])
 def test_a_bad_pdf_still_returns_the_rest(web, monkeypatch, reply, reason):
     if reply == (200, {}, None):              # lỗi lạ trong lúc phân tích file
         reply = (200, {}, b"x")
@@ -258,6 +258,6 @@ def test_a_bad_pdf_still_returns_the_rest(web, monkeypatch, reply, reason):
     web[0]["https://oj.vnoi.info/problem/x"] = (200, {}, PAGE.format("/x.pdf").encode())
     web[0]["https://oj.vnoi.info/x.pdf"] = reply
     md = get_problem(session_with(""), "x")
-    assert "**Đề ở dạng PDF:** https://oj.vnoi.info/x.pdf" in md and "⚠ Không đọc được chữ trong PDF" in md and reason in md
+    assert "**Đề ở dạng PDF:** https://oj.vnoi.info/x.pdf" in md and "\n\n⚠ Không " in md and reason in md
     with pytest.raises((VnoiError, requests.RequestException)):
         get_samples(session_with(""), "x")

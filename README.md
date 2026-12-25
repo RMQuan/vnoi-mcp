@@ -18,6 +18,8 @@ Read problems, submit code, inspect verdicts, and check whether your tests are s
 
 > *Read `vnoicup25_r1_a` and explain what makes it tricky.*
 
+> *Find convex hull problems under 1 point that have an editorial and that I haven't solved yet.*
+
 > *Why did my last submission to `post` fail? Get the source and fix it.*
 
 > *Here are my reference, brute-force and greedy solutions for `abc`. Do the tests catch the wrong ones?*
@@ -92,9 +94,11 @@ These work without logging in, as long as the page is public.
 
 | Tool | What it does |
 |---|---|
-| `vnoi_search_problems` | Finds problems by name or code |
+| `vnoi_search_problems` | Finds problems by name, code, topic, source and points; optionally only those with an editorial or that you haven't solved |
+| `vnoi_list_contests` | Lists running, upcoming and finished contests, filtered by name or tag |
 | `vnoi_list_problems` | Lists the problems of a contest with their limits and points |
 | `vnoi_get_problem` | Returns the full statement as Markdown: limits, I/O files, formulas, samples, image links. PDF statements are read too, see [PDF statements](#pdf-statements) |
+| `vnoi_view_pdf` | Shows pages of a PDF statement as images, for drawings, scans and formulas |
 | `vnoi_get_samples` | Returns the samples exactly as written (in PDFs, spacing may differ), or saves them as `.in` and `.out` files so your code can be tested before submitting |
 | `vnoi_get_editorial` | Returns the editorial |
 | `vnoi_problem_submissions` | Lists everyone's submissions to a problem, filtered by verdict or language |
@@ -105,8 +109,8 @@ Many VNOI problems, such as those from Free Contest, ICPC and the student olympi
 
 - Exponents and indices come out as `10^9` and `a_i`, fractions as `(a/b)`, and tables as Markdown.
 - If one file holds a whole contest, you get only the part for your problem. If the tool can't tell which part that is, it returns everything and no samples.
-- `�` marks a symbol the file itself doesn't identify, common in PDFs made by Word. Open the original to see it. The assistant is told not to guess.
-- Drawings and scanned pages can't be read. The link to the original is always included.
+- `�` marks a symbol the file itself doesn't identify, common in PDFs made by Word. The assistant is told not to guess but to look at the page.
+- `vnoi_view_pdf` returns the pages themselves as images, so the assistant can see drawings, scans and those formulas. It picks the pages of your problem, sends up to 5 at a time, and needs a client and a model that accept images. Images use more tokens than text, so it is only meant for the pages that need it.
 
 ### Submit and review
 
@@ -274,9 +278,11 @@ Put these in `.env` for a local clone, or in the `env` block of your client's co
 
 - VNOI has no public API for this, so the tool reads its web pages. A redesign can break it; please [open an issue](https://github.com/RMQuan/vnoi-mcp/issues) if that happens.
 - It can only see and do what your account can.
-- In PDF statements it can't read drawings or scanned pages. See [PDF statements](#pdf-statements).
+- Drawings and scanned pages in PDF statements are only available as images. See [PDF statements](#pdf-statements).
+- Points on VNOI follow how few people solved a problem. Some rarely solved problems still show 0.01, so a low value doesn't always mean easy.
+- Statements embedded from another site, such as Google Drive, are returned as a link.
 - It uses one account at a time.
-- Logging in, submission lists, results and source code have been checked on the live site. Submitting, contests and the setter tools are tested against pages rebuilt from [VNOJ's source code](https://github.com/VNOI-Admin/OJ), and have had little live use so far.
+- Logging in, reading, submitting and results have been checked on the live site. Joining and leaving contests, and the setter tools, are tested against pages rebuilt from [VNOJ's source code](https://github.com/VNOI-Admin/OJ), and have had little live use so far.
 
 ## Development
 
@@ -295,8 +301,8 @@ GitHub Actions runs both kinds of tests on Linux, macOS and Windows.
 | `server.py` | MCP tools and prompts |
 | `vnoi_login.py`, `vnoi_login_page.py` | Logging in through the default browser |
 | `vnoi_session.py` | Settings, saved login, requests and error messages |
-| `vnoi_read_problem.py`, `vnoi_read_statement.py` | Problem lists, statements and editorials |
-| `vnoi_pdf.py` | Text, formulas and samples from PDF statements |
+| `vnoi_read_problem.py`, `vnoi_read_statement.py` | Problem and contest lists, statements and editorials |
+| `vnoi_pdf.py`, `vnoi_pdf_view.py` | Text, formulas and samples from PDF statements; pages as images |
 | `vnoi_submit.py`, `vnoi_result.py`, `vnoi_history.py` | Submitting, results and submission lists |
 | `vnoi_contest.py` | Contest rules, joining and leaving |
 | `vnoi_compare.py`, `vnoi_verify.py`, `vnoi_setter.py` | Setter tools |

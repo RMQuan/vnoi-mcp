@@ -7,12 +7,13 @@ import re
 import threading
 import unicodedata
 from bisect import bisect_left, bisect_right
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from math import hypot
 
 import requests
 
-from vnoi_session import BASE_URL, LOGIN_ERROR, VnoiError, is_login_url
+from vnoi_session import BASE_URL, LOGIN_ERROR, VnoiError, is_login_url, plain
 
 # Link PDF do người ra đề điền, nên chỉ tải từ hai nơi VNOI dùng để chứa đề, không tải từ địa chỉ bất kỳ
 PDF_HOSTS = (f"{BASE_URL}/", "https://vnoi-admin.github.io/")
@@ -417,11 +418,10 @@ def _take_tables(chars: list[Char], across: list[Rule], down: list[Rule]) -> tup
     return tables, chars
 
 
-def read_pages(data: bytes) -> list[list[Block]]:
-    """Nội dung từng trang: các dòng chữ và các bảng, theo thứ tự từ trên xuống"""
+@contextmanager
+def open_pdf(data: bytes):
+    """Mở file bằng PDFium và giữ khóa tới khi dùng xong"""
     import pypdfium2 as pdfium                # nạp khi cần, để server khởi động nhanh
-    import pypdfium2.raw as raw
-    pages = []
     with _pdfium_lock:
         try:
             doc = pdfium.PdfDocument(data)
@@ -430,16 +430,23 @@ def read_pages(data: bytes) -> list[list[Block]]:
         try:
             if len(doc) > MAX_PAGES:
                 raise VnoiError(f"file PDF dài {len(doc)} trang, quá giới hạn {MAX_PAGES} trang")
-            symbols = []
-            for page in doc:
-                textpage = page.get_textpage()
-                chars, word_math = _read_chars(raw, textpage)
-                pages.append((chars + _read_lost_glyphs(raw, page, textpage), *_read_rules(raw, page)))
-                symbols += word_math
-                page.close()
-            _distrust_word_math(symbols)
+            yield doc
         finally:
             doc.close()
+
+
+def read_pages(data: bytes) -> list[list[Block]]:
+    """Nội dung từng trang: các dòng chữ và các bảng, theo thứ tự từ trên xuống"""
+    import pypdfium2.raw as raw
+    pages, symbols = [], []
+    with open_pdf(data) as doc:
+        for page in doc:
+            textpage = page.get_textpage()
+            chars, word_math = _read_chars(raw, textpage)
+            pages.append((chars + _read_lost_glyphs(raw, page, textpage), *_read_rules(raw, page)))
+            symbols += word_math
+            page.close()
+    _distrust_word_math(symbols)
     out = []
     for chars, across, down in pages:
         tables, chars = _take_tables(chars, across, down)
@@ -460,6 +467,22 @@ class PdfText:
     markdown: str
     samples: list[dict[str, str]]
     notes: list[str]                          # những điều người đọc cần dè chừng
+    pages: list[int]                          # bài này nằm ở các trang nào, đếm từ 1
+
+
+def page_list(pages: list[int]) -> str:
+    """[1, 2, 3, 5] → "1-3,5" """
+    runs: list[list[int]] = []
+    for n in pages:
+        if runs and n == runs[-1][1] + 1:
+            runs[-1][1] = n
+        else:
+            runs.append([n, n])
+    return ",".join(str(a) if a == b else f"{a}-{b}" for a, b in runs)
+
+
+def _all_text(block: Block) -> str:
+    return block.text if isinstance(block, Line) else "\n".join(cell.text for row in block.rows for cell in row)
 
 
 def _is(pattern: str, text: str) -> bool:
@@ -473,8 +496,8 @@ def _sample_columns(cells: list[Cell]) -> tuple[int, int] | None:
     return (ins[0], outs[0]) if len(ins) == len(outs) == 1 else None
 
 
-def _join_pages(pages: list[list[Block]]) -> tuple[list[Block], bool]:
-    """Nối các trang, ghép lại bảng bị cắt đôi. Trả thêm: có chỗ cắt nào không biết ghép ra sao hay không."""
+def _running_lines(pages: list[list[Block]]) -> set[int]:
+    """id của các dòng đầu trang, chân trang: những dòng lặp lại ở nhiều trang, không kể số trang"""
     def key(line: Line) -> str:
         return re.sub(r"\d+", "#", line.text)
 
@@ -482,6 +505,11 @@ def _join_pages(pages: list[list[Block]]) -> tuple[list[Block], bool]:
     for page in pages:
         for text in {key(b) for b in page if isinstance(b, Line)}:
             seen[text] = seen.get(text, 0) + 1
+    return {id(b) for page in pages for b in page if isinstance(b, Line) and seen[key(b)] > 1}
+
+
+def _join_pages(pages: list[list[Block]], running: set[int]) -> tuple[list[Block], bool]:
+    """Nối các trang, ghép lại bảng bị cắt đôi. Trả thêm: có chỗ cắt nào không biết ghép ra sao hay không."""
     out: list[Block] = []
     unsure = False
     for page in pages:
@@ -490,9 +518,9 @@ def _join_pages(pages: list[list[Block]]) -> tuple[list[Block], bool]:
         if table and before and len(table.rows[0]) == len(before.rows[-1]) \
                 and all(abs(a.left - b.left) < 5 for a, b in zip(table.rows[0], before.rows[-1])) \
                 and _sample_columns(table.rows[0]) is None:
-            # Giữa hai mảnh chỉ được có đầu trang, chân trang (dòng lặp lại ở nhiều trang, không kể số trang)
+            # Giữa hai mảnh chỉ được có đầu trang, chân trang
             between = out[out.index(before) + 1:] + page[:page.index(table)]
-            if all(isinstance(b, Line) and seen[key(b)] > 1 for b in between):
+            if all(id(b) in running for b in between):
                 first = table.rows[0]
                 if all(c.lines for c in first):           # hàng mới, hay phần tiếp của hàng cũ? Nhìn trang không biết được
                     unsure = True
@@ -514,10 +542,6 @@ def _own_part(blocks: list[Block], title: str, code: str) -> tuple[list[Block], 
     starts = [(i, label) for n, (i, label) in enumerate(heads) if n == 0 or heads[n - 1][1] != label]
     if len({label for _, label in starts}) < 2:
         return blocks, "", True
-
-    def plain(text: str) -> str:
-        text = unicodedata.normalize("NFD", text.lower().replace("đ", "d"))
-        return " ".join(re.findall(r"[a-z0-9]+", "".join(c for c in text if not unicodedata.combining(c))))
 
     names = {plain(re.split(r"\s[-–]\s|:\s", title)[-1]), plain(code.split("_")[-1])} - {""}
     mine = [n for n, (i, _) in enumerate(starts)
@@ -560,12 +584,21 @@ def read_statement(data: bytes, title: str, code: str) -> PdfText:
     letters = sum(len(b.text) if isinstance(b, Line) else 50 for page in pages for b in page)
     if letters < 80 * len(pages):
         raise VnoiError("file PDF là ảnh chụp hoặc bản scan nên không có chữ để đọc")
-    empty = [str(i) for i, page in enumerate(pages, 1) if not page]
-    blocks, unsure = _join_pages(pages)
-    blocks, note, sure = _own_part(blocks, title, code)
+    page_of = {id(b): n for n, page in enumerate(pages, 1) for b in page}
+    # Ghi lại trước khi ghép trang, vì bảng bị cắt đôi sẽ dồn hết về trang trước
+    unreadable = [n for n, page in enumerate(pages, 1) if any(UNREADABLE in _all_text(b) for b in page)]
+    running = _running_lines(pages)
+    everything, unsure = _join_pages(pages, running)
+    blocks, note, sure = _own_part(everything, title, code)
+    own = list(range(1, len(pages) + 1))
+    if len(blocks) < len(everything):
+        # Không tính đầu trang: nó nằm trên tên bài kế tiếp nên bị coi là phần cuối của bài này
+        used = [page_of[id(b)] for b in blocks if id(b) not in running] or [page_of[id(b)] for b in blocks]
+        own = list(range(min(used), max(used) + 1))
     notes = [note] if note else []
+    empty = [n for n in own if not pages[n - 1]]
     if empty:
-        notes.append(f"Trang {', '.join(empty)} không có chữ nào, có thể là ảnh: hãy mở file gốc để xem.")
+        notes.append(f'Trang {page_list(empty)} không có chữ nào, có thể là ảnh: hãy xem bằng vnoi_view_pdf(pages="{page_list(empty)}").')
     samples: list[dict[str, str]] = []
     out: list[str] = []
     wrapped = False
@@ -606,10 +639,11 @@ def read_statement(data: bytes, title: str, code: str) -> PdfText:
                 out += ["", f"**Ví dụ {len(samples)}, {kind}:**", "```", text.rstrip("\n"), "```"]
     markdown = re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
     if UNREADABLE in markdown:
+        where = page_list([n for n in own if n in unreadable] or own)
         notes.append(f"Dấu {UNREADABLE} là chỗ có ký hiệu hoặc công thức mà file không cho biết là gì. ĐỪNG ĐOÁN: "
-                     "phải mở file gốc để xem.")
+                     f'phải xem trang gốc bằng vnoi_view_pdf(pages="{where}").')
     if unsure:
-        notes.append("Có bảng ví dụ không tách được chắc chắn, hãy đối chiếu với file gốc.")
+        notes.append("Có bảng ví dụ không tách được chắc chắn, hãy đối chiếu với trang gốc bằng vnoi_view_pdf.")
     if wrapped:
         notes.append("Có dòng ví dụ dài chạm mép ô, có thể một dòng đã bị ngắt thành hai.")
-    return PdfText(markdown, samples if sure else [], notes)
+    return PdfText(markdown, samples if sure else [], notes, own)
