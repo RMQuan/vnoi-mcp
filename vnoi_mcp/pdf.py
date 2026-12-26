@@ -13,7 +13,7 @@ from math import hypot
 
 import requests
 
-from vnoi_session import BASE_URL, LOGIN_ERROR, VnoiError, is_login_url, plain
+from vnoi_mcp.session import BASE_URL, LOGIN_ERROR, VnoiError, is_login_url, plain
 
 # Link PDF do người ra đề điền, nên chỉ tải từ hai nơi VNOI dùng để chứa đề, không tải từ địa chỉ bất kỳ
 PDF_HOSTS = (f"{BASE_URL}/", "https://vnoi-admin.github.io/")
@@ -561,20 +561,20 @@ def _wrapped(cell: Cell) -> bool:
     return any(cell.right - line.x1 < 1.5 * line.size for line in cell.lines[:-1])
 
 
-def download(s: requests.Session, url: str) -> bytes:
-    """Tải file PDF của đề. Cookie chỉ được gửi tới VNOI vì session gắn nó với đúng tên miền đó."""
+def download(s: requests.Session, url: str, what: str = "file PDF", limit: int = MAX_BYTES) -> bytes:
+    """Tải file PDF hoặc hình của đề. Cookie chỉ được gửi tới VNOI vì session gắn nó với đúng tên miền đó."""
     if not url.startswith(PDF_HOSTS):
-        raise VnoiError("file PDF nằm ngoài các trang của VNOI nên tool không tự tải")
+        raise VnoiError(f"{what} nằm ngoài các trang của VNOI nên tool không tự tải")
     with s.get(url, stream=True) as r:
         if is_login_url(r.url):
             raise VnoiError(LOGIN_ERROR)
         if r.status_code != 200:
-            raise VnoiError(f"tải file PDF bị HTTP {r.status_code}")
+            raise VnoiError(f"tải {what} bị HTTP {r.status_code}")
         data = b""
         for chunk in r.iter_content(1 << 16):
             data += chunk
-            if len(data) > MAX_BYTES:
-                raise VnoiError(f"file PDF lớn hơn {MAX_BYTES // 1_000_000}MB")
+            if len(data) > limit:
+                raise VnoiError(f"{what} lớn hơn {limit / 1_000_000:g}MB")
     return data
 
 
@@ -598,7 +598,7 @@ def read_statement(data: bytes, title: str, code: str) -> PdfText:
     notes = [note] if note else []
     empty = [n for n in own if not pages[n - 1]]
     if empty:
-        notes.append(f'Trang {page_list(empty)} không có chữ nào, có thể là ảnh: hãy xem bằng vnoi_view_pdf(pages="{page_list(empty)}").')
+        notes.append(f'Trang {page_list(empty)} không có chữ nào, có thể là ảnh: hãy xem bằng vnoi_view_images(pages="{page_list(empty)}").')
     samples: list[dict[str, str]] = []
     out: list[str] = []
     wrapped = False
@@ -641,9 +641,9 @@ def read_statement(data: bytes, title: str, code: str) -> PdfText:
     if UNREADABLE in markdown:
         where = page_list([n for n in own if n in unreadable] or own)
         notes.append(f"Dấu {UNREADABLE} là chỗ có ký hiệu hoặc công thức mà file không cho biết là gì. ĐỪNG ĐOÁN: "
-                     f'phải xem trang gốc bằng vnoi_view_pdf(pages="{where}").')
+                     f'phải xem trang gốc bằng vnoi_view_images(pages="{where}").')
     if unsure:
-        notes.append("Có bảng ví dụ không tách được chắc chắn, hãy đối chiếu với trang gốc bằng vnoi_view_pdf.")
+        notes.append("Có bảng ví dụ không tách được chắc chắn, hãy đối chiếu với trang gốc bằng vnoi_view_images.")
     if wrapped:
         notes.append("Có dòng ví dụ dài chạm mép ô, có thể một dòng đã bị ngắt thành hai.")
     return PdfText(markdown, samples if sure else [], notes, own)

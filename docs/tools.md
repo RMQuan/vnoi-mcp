@@ -11,8 +11,9 @@ These work without logging in, as long as the page is public.
 | `vnoi_search_problems` | Finds problems by name, code, topic, source and points; optionally only those with an editorial or that you haven't solved |
 | `vnoi_list_contests` | Lists running, upcoming and finished contests, filtered by name or tag |
 | `vnoi_list_problems` | Lists the problems of a contest with their limits and points, which ones you have solved, and the organisers' announcements |
+| `vnoi_get_ranking` | Returns the ranking of a contest and where you stand in it, see [Rankings](#rankings) |
 | `vnoi_get_problem` | Returns the full statement as Markdown: limits, I/O files, formulas, samples, image links. PDF statements are read too, see [PDF statements](#pdf-statements) |
-| `vnoi_view_pdf` | Shows pages of a PDF statement as images, for drawings, scans and formulas |
+| `vnoi_view_images` | Shows the drawings of a statement, or the pages of a PDF statement, as images |
 | `vnoi_get_samples` | Returns the samples exactly as written (in PDFs, spacing may differ), or saves them as `.in` and `.out` files so your code can be tested before submitting |
 | `vnoi_get_editorial` | Returns the editorial |
 | `vnoi_problem_submissions` | Lists everyone's submissions to a problem, filtered by verdict or language |
@@ -84,6 +85,23 @@ See [Contest rules](../README.md#contest-rules) for what is blocked and why.
 
 See [For problem setters](problem-setters.md) for a full example.
 
+## Rankings
+
+`vnoi_get_ranking` shows the top of the table, you with the people right around you, anyone you name, and how many people solved each problem.
+
+```
+Bảng xếp hạng vnoicup25_r1 lúc 1:03:00 / 3:20:00 của lượt thi ảo: 1959 người thi thật và bạn, điểm của ai cũng tính tới đúng thời điểm này
+
+1. huyhau6a2 | 6000 điểm | 1:00:45 | 1: 500 (0:24:51) | 2: 1250 (0:24:56) | 3: 1500 (0:33:38) | 5: 2750 (1:00:45)
+...
+22. you (BẠN) | 3250 điểm | 0:49:15 | 1: 500 (0:25:06) | 2: 1250 (0:29:25) | 3: 1500 (0:39:15, sai 2 lần)
+```
+
+- **In a virtual contest**, everyone is scored up to the minute you have reached, so the comparison is fair. VNOI only provides the data for this once the original contest is over and its ranking is public.
+- **After a virtual contest**, it tells you which place that run would have earned.
+- **In a running contest**, you see what the website shows you. If the organisers hide or freeze the ranking, the reply says so.
+- Teams that competed on site, as in ICPC regionals, are included.
+
 ## PDF statements
 
 Many VNOI problems, such as those from Free Contest, ICPC and the student olympiad, are only a PDF. The tool rebuilds the text from where each character sits on the page, because plain text extraction turns `10^9` into `109` and mixes up the two columns of a sample table.
@@ -91,7 +109,13 @@ Many VNOI problems, such as those from Free Contest, ICPC and the student olympi
 - Exponents and indices come out as `10^9` and `a_i`, fractions as `(a/b)`, and tables as Markdown.
 - If one file holds a whole contest, you get only the part for your problem. If the tool can't tell which part that is, it returns everything and no samples.
 - `�` marks a symbol the file itself doesn't identify, common in PDFs made by Word. The assistant is told not to guess but to look at the page.
-- `vnoi_view_pdf` returns the pages themselves as images, so the assistant can see drawings, scans and those formulas. It picks the pages of your problem, sends up to 5 at a time, and needs a client and a model that accept images. Images use more tokens than text, so it is only meant for the pages that need it.
+- `vnoi_view_images` returns the pages themselves as images, so the assistant can see drawings, scans and those formulas. It picks the pages of your problem and sends up to 5 at a time.
+
+## Drawings
+
+`vnoi_view_images` also sends the drawings of an ordinary statement, and `vnoi_get_problem` says when there are any. In a PDF statement that has extra pictures next to the file, they are numbered after its last page.
+
+It needs a client and a model that accept images, and images use more tokens than text. Pictures stored outside VNOI's own sites, such as on Imgur, are returned as a link.
 
 ## Prompts
 

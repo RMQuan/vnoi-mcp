@@ -3,9 +3,9 @@ import pytest
 import requests
 
 from pages import NOT_RUN, PENDING, case, contest_page, graded, page
-from vnoi_contest import join_contest, leave_contest
-from vnoi_session import BASE_URL, VnoiError
-from vnoi_submit import abort_submission
+from vnoi_mcp.contest import join_contest, leave_contest
+from vnoi_mcp.session import BASE_URL, VnoiError
+from vnoi_mcp.submit import abort_submission
 
 OVER = contest_page("Contest is over.", button="join")
 VIRTUAL = contest_page("Participating virtually, <span>3:20:00</span> remaining.", inside="cup", button="leave")

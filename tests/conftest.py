@@ -3,10 +3,10 @@ from types import SimpleNamespace
 
 import pytest
 
-import vnoi_result
-import vnoi_session
-import vnoi_submit
-from vnoi_session import BASE_URL
+from vnoi_mcp import result as vnoi_result
+from vnoi_mcp import session as vnoi_session
+from vnoi_mcp import submit as vnoi_submit
+from vnoi_mcp.session import BASE_URL
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -64,4 +64,4 @@ def isolated(monkeypatch, tmp_path):
     def no_network(*args, **kwargs):
         raise AssertionError("Test không được ra mạng")
     monkeypatch.setattr("requests.sessions.Session.send", no_network)
-    monkeypatch.setattr("vnoi_login.open_default", no_network)
+    monkeypatch.setattr("vnoi_mcp.login.open_default", no_network)

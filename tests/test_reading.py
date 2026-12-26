@@ -4,12 +4,12 @@ import pytest
 import requests
 from bs4 import BeautifulSoup
 
-import server
-import vnoi_session
-from vnoi_read_problem import list_contests, list_problems, search_problems
+from vnoi_mcp import server
+from vnoi_mcp import session as vnoi_session
+from vnoi_mcp.read_problem import list_contests, list_problems, search_problems
 from pages import contest_page
-from vnoi_read_statement import get_editorial, get_problem, get_samples, get_time_limits, parse_problem, parse_samples
-from vnoi_session import LOGIN_ERROR, VnoiError, current_user, fetch, make_session, session_with, url_for
+from vnoi_mcp.read_statement import get_editorial, get_problem, get_samples, get_time_limits, parse_problem, parse_samples
+from vnoi_mcp.session import LOGIN_ERROR, VnoiError, current_user, fetch, make_session, session_with, url_for
 
 
 def statement(body):

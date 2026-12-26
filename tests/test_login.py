@@ -13,11 +13,11 @@ from urllib.parse import urlencode, urlsplit
 import pytest
 import requests
 
-import server
-import vnoi_login
-import vnoi_login_page
-import vnoi_session
-from vnoi_session import VnoiError, forget_session, make_session, save_session, session_cookie
+from vnoi_mcp import server
+from vnoi_mcp import login as vnoi_login
+from vnoi_mcp import login_page as vnoi_login_page
+from vnoi_mcp import session as vnoi_session
+from vnoi_mcp.session import VnoiError, forget_session, make_session, save_session, session_cookie
 
 
 FAKE = [sys.executable, str(Path(__file__).parent / "fake_browser.py")]

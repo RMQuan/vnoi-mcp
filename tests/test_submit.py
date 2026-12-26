@@ -3,10 +3,10 @@ from datetime import datetime, timedelta, timezone
 import pytest
 import requests
 
-import server
+from vnoi_mcp import server
 from pages import case, contest_page, graded, submit_form
-from vnoi_session import VnoiError
-from vnoi_submit import UncertainSubmission, find_lost_submission, read_source, submit_problem
+from vnoi_mcp.session import VnoiError
+from vnoi_mcp.submit import UncertainSubmission, find_lost_submission, read_source, submit_problem
 
 FORM = "/problem/abc/submit"
 OK = (302, {"Location": "/submission/123"}, "")

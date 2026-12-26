@@ -1,0 +1,63 @@
+# Đẩy tag vX.Y.Z thì tự đưa phiên bản đó lên PyPI và tạo GitHub Release.
+# Dùng Trusted Publishing: PyPI tin đúng workflow này của đúng repo này, nên không có mật khẩu hay token nào phải cất giữ.
+name: publish
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false                 # bản phát hành không dùng lại thứ gì từ lần chạy khác
+      - name: The tag must match the version in the code
+        run: |
+          version=$(uv run --locked vnoi-mcp --version | cut -d' ' -f2)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in vnoi_mcp/__init__.py"
+            exit 1
+          fi
+      - run: uv run --locked pytest -q
+      - run: python3 .github/pypi_readme.py "$GITHUB_REF_NAME"
+      - run: uv build
+      - name: The built package must start on its own
+        run: uvx --from "$(ls dist/*.whl)" vnoi-mcp --version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+  pypi:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      id-token: write                         # để PyPI xác nhận đúng là workflow này
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+  release:
+    needs: pypi
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - run: gh release create "$GITHUB_REF_NAME" dist/* -R "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

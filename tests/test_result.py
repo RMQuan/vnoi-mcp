@@ -2,8 +2,8 @@ import pytest
 import requests
 
 from pages import NOT_RUN, PENDING, SPINNER, batch, case, graded, page
-from vnoi_result import first_failure, format_result, format_test, get_result, parse_submission
-from vnoi_session import VnoiError
+from vnoi_mcp.result import first_failure, format_result, format_test, get_result, parse_submission
+from vnoi_mcp.session import VnoiError
 
 DETAILS = ('<strong>Input:</strong> <pre class="case-output">1 2<br>3</pre>'
            '<strong>Answer:</strong> <pre class="case-output">6</pre>')

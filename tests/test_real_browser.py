@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 import requests
 
-import vnoi_login
-import vnoi_session
-from vnoi_login_page import LocalServer
+from vnoi_mcp import login as vnoi_login
+from vnoi_mcp import session as vnoi_session
+from vnoi_mcp.login_page import LocalServer
 
 pytestmark = pytest.mark.skipif(not os.environ.get("VNOI_TEST_REAL_BROWSER"), reason="cần VNOI_TEST_REAL_BROWSER=1")
 real_sleep, real_send = time.sleep, requests.Session.send

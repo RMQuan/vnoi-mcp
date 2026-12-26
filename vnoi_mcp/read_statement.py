@@ -6,10 +6,10 @@ import requests
 from bs4 import BeautifulSoup, Tag
 from markdownify import MarkdownConverter
 
-from vnoi_contest import competing_in
-from vnoi_pdf import PdfText, download, open_pdf, page_list, read_statement
-from vnoi_pdf_view import draw_pages, parse_pages
-from vnoi_session import BASE_URL, VnoiError, fetch, make_session, url_for
+from vnoi_mcp.contest import competing_in
+from vnoi_mcp.pdf import PdfText, download, open_pdf, page_list, read_statement
+from vnoi_mcp.pdf_view import MAX_TOTAL, MAX_VIEW_PAGES, draw_pages, parse_pages
+from vnoi_mcp.session import BASE_URL, VnoiError, fetch, make_session, url_for
 
 
 class _StatementConverter(MarkdownConverter):
@@ -130,20 +130,24 @@ def get_problem(s: requests.Session, code: str) -> str:
     html = fetch(s, url_for("problem", code))
     statement = parse_problem(html, code)
     soup = BeautifulSoup(html, "html.parser")
+    body = _body(soup)
     try:
-        data = _pdf_file(s, _body(soup))
+        data = _pdf_file(s, body)
         pdf = _read_pdf(data, soup, code) if data else None
     except requests.RequestException:
         statement += "\n\n⚠ Không tải được file PDF, hãy thử lại hoặc mở link PDF ở trên để xem đề."
     except VnoiError as e:
         statement += (f"\n\n⚠ Không đọc được chữ trong PDF: {e}. "
-                      "Hãy xem ảnh các trang bằng vnoi_view_pdf, hoặc mở link PDF ở trên.")
+                      "Hãy xem ảnh các trang bằng vnoi_view_images, hoặc mở link PDF ở trên.")
     else:
         if pdf:
             notes = ["Chữ dưới đây tách từ PDF: a_i là chỉ số dưới, 10^9 là số mũ, (a/b) là phân số.",
-                     f'Không có hình vẽ: đề nhắc tới hình thì xem bằng vnoi_view_pdf (bài này ở trang {page_list(pdf.pages)}).',
+                     f'Không có hình vẽ: đề nhắc tới hình thì xem bằng vnoi_view_images (bài này ở trang {page_list(pdf.pages)}).',
                      *pdf.notes]
             statement += "\n\n" + "\n".join(f"> ⚠ {note}" for note in notes) + f"\n\n{pdf.markdown}"
+    pictures = len(_pictures(body))
+    if pictures:
+        statement += f"\n\n> ⚠ Đề có {pictures} hình{' ngoài file PDF' if data else ''}: xem bằng vnoi_view_images."
     return _contest_warning(s, soup) + statement
 
 
@@ -237,32 +241,73 @@ def get_samples(s: requests.Session, code: str, save_dir: str = "") -> str:
     return "\n".join(lines)
 
 
-def view_pdf(s: requests.Session, code: str, pages: str = "") -> tuple[str, list[tuple[int, bytes]]]:
-    """Ảnh các trang của đề PDF: (lời dẫn, [(số trang, ảnh PNG)])"""
+def _pictures(body: Tag) -> list[str]:
+    """Link các hình nằm ngay trong trang đề, theo thứ tự xuất hiện"""
+    return list(dict.fromkeys(urljoin(BASE_URL, img["src"]) for img in body.select("img[src]")))
+
+
+def _picture(s: requests.Session, url: str) -> tuple[str, bytes]:
+    """(định dạng, nội dung) của một hình. Nhìn vào những byte đầu tiên, vì đuôi file có thể ghi sai."""
+    data = download(s, url, "hình", MAX_TOTAL)
+    for kind, start in (("png", b"\x89PNG"), ("jpeg", b"\xff\xd8\xff"), ("gif", b"GIF8")):
+        if data.startswith(start):
+            return kind, data
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp", data
+    raise VnoiError("định dạng hình này không gửi được")
+
+
+def view_images(s: requests.Session, code: str, pages: str = "") -> tuple[str, list[tuple[str, str, bytes]]]:
+    """Những gì phải nhìn mới hiểu trong đề: trang PDF, rồi tới các hình nằm ngoài PDF (đánh số tiếp theo trang cuối).
+    Trả về (lời dẫn, [(tên, định dạng, ảnh)])."""
     code = code.strip()
     soup = BeautifulSoup(fetch(s, url_for("problem", code)), "html.parser")
     body = _body(soup)
     if body is None:
         raise VnoiError(f"Không đọc được đề bài {code} (sai mã hoặc không có quyền xem?)")
-    data = _pdf_file(s, body)
-    if data is None:
-        raise VnoiError(f"Đề bài {code} không phải file PDF, hãy đọc bằng vnoi_get_problem")
-    with open_pdf(data) as doc:
-        total = len(doc)
+    pictures, data, total = _pictures(body), _pdf_file(s, body), 0
+    if data:
+        with open_pdf(data) as doc:
+            total = len(doc)
+    last = total + len(pictures)
+    if not last:
+        raise VnoiError(f"Đề bài {code} không có hình nào, hãy đọc bằng vnoi_get_problem")
     if pages.strip():
-        wanted = parse_pages(pages, total)
+        wanted = sorted(parse_pages(pages, last), key=lambda n: n > total)       # trang PDF trước, vì được vẽ cùng một lượt
     else:
         try:
-            wanted = _read_pdf(data, soup, code).pages
+            wanted = _read_pdf(data, soup, code).pages if data else []
         except VnoiError:                     # bản scan: không biết bài nằm ở đâu nên đưa cả file
             wanted = list(range(1, total + 1))
-    images = draw_pages(data, wanted)
-    shown = [number for number, _ in images]
-    intro = f"{_contest_warning(s, soup)}Đề bài {code}: ảnh trang {page_list(shown)}, file có {total} trang."
-    left = [n for n in wanted if n not in shown]
+        wanted = wanted + list(range(total + 1, last + 1))
+
+    drawn = draw_pages(data, [n for n in wanted if n <= total]) if data else []
+    images = [(f"Trang {n}", "png", png) for n, png in drawn]
+    done, failed, size = [n for n, _ in drawn], [], sum(len(png) for _, png in drawn)
+    for n in wanted[len(done):]:
+        if n <= total or len(images) == MAX_VIEW_PAGES:
+            break
+        url = pictures[n - total - 1]
+        try:
+            kind, picture = _picture(s, url)
+        except (VnoiError, requests.RequestException) as e:
+            reason = e if isinstance(e, VnoiError) else "không kết nối được"
+            failed.append(f"\n⚠ Không gửi được hình {n}: {reason}. Link: {url}")
+        else:
+            size += len(picture)
+            if images and size > MAX_TOTAL:
+                break
+            images.append((f"Hình {n}", kind, picture))
+        done.append(n)
+
+    have = [f"{total} trang PDF"] * bool(total) + [f"{len(pictures)} hình" + (f" (số {page_list(list(range(total + 1, last + 1)))})"
+                                                                             if total else "")] * bool(pictures)
+    intro = f"{_contest_warning(s, soup)}Đề bài {code} có {' và '.join(have)}. "
+    intro += f"Dưới đây: {', '.join(name.lower() for name, _, _ in images)}." if images else "Không có ảnh nào gửi được."
+    left = wanted[len(done):]
     if left:
         intro += f' Chưa gửi hết, gọi tiếp với pages="{page_list(left)}".'
-    return intro, images
+    return intro + "".join(failed), images
 
 
 def get_editorial(s: requests.Session, code: str) -> str:

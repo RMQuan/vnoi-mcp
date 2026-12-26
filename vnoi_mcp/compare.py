@@ -1,9 +1,9 @@
 """So nhiều lời giải trên cùng một bộ test, để người ra đề tìm test yếu"""
 import requests
 
-from vnoi_read_statement import get_time_limits
-from vnoi_result import PASSED, first_failure, parse_submission, test_name
-from vnoi_session import VnoiError, check_id, fetch, url_for
+from vnoi_mcp.read_statement import get_time_limits
+from vnoi_mcp.result import PASSED, first_failure, parse_submission, test_name
+from vnoi_mcp.session import VnoiError, check_id, fetch, url_for
 
 MAX_SUBMISSIONS = 12
 MAX_TEST_ROWS = 40

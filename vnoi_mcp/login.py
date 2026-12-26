@@ -1,7 +1,7 @@
 """Đăng nhập VNOI bằng trình duyệt mặc định của máy, rồi lưu lại sessionid.
 
 - Trình duyệt mặc định thuộc nhân Chromium quen thuộc: mở một cửa sổ riêng, người dùng đăng nhập, tool tự lấy cookie.
-- Trình duyệt mặc định khác (Firefox, Safari, Arc, Dia...): mở trang của vnoi_login_page để người dùng dán cookie.
+- Trình duyệt mặc định khác (Firefox, Safari, Arc, Dia...): mở trang của login_page.py để người dùng dán cookie.
 - Người dùng tự gõ mật khẩu trên trang của VNOI, tool không thấy mật khẩu.
 - Cửa sổ riêng chạy với hồ sơ tạm: không đụng tới cookie, tab hay tài khoản khác, và bị xóa khi xong.
 - Tool điều khiển trình duyệt qua pipe (--remote-debugging-pipe) thay vì cổng mạng,
@@ -24,9 +24,9 @@ from urllib.parse import urlparse
 
 import requests
 
-import vnoi_session
-from vnoi_login_page import LoginPage
-from vnoi_session import VnoiError, current_user, make_session, save_session, session_with
+from vnoi_mcp import session as vnoi_session
+from vnoi_mcp.login_page import LoginPage
+from vnoi_mcp.session import VnoiError, current_user, make_session, save_session, session_with
 
 LOGIN_TIMEOUT = 600                           # cho người dùng 10 phút để đăng nhập
 COOKIE = re.compile(r"[A-Za-z0-9]{16,128}")

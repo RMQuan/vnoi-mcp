@@ -8,10 +8,10 @@ from urllib.parse import urljoin, urlparse
 import requests
 from bs4 import BeautifulSoup
 
-from vnoi_contest import check_contest
-from vnoi_history import my_submissions, normalize_language, raw_source
-from vnoi_result import parse_submission
-from vnoi_session import (BASE_URL, DOMAIN, LOGIN_ERROR, VnoiError, check_id, csrf_token, fetch,
+from vnoi_mcp.contest import check_contest
+from vnoi_mcp.history import my_submissions, normalize_language, raw_source
+from vnoi_mcp.result import parse_submission
+from vnoi_mcp.session import (BASE_URL, DOMAIN, LOGIN_ERROR, VnoiError, check_id, csrf_token, fetch,
                           is_login_url, page_message, post_action, server_now, setting, url_for)
 
 LANGUAGES = {                                 # tên viết gọn → ID trên VNOJ

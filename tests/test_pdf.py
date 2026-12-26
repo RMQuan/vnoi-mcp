@@ -5,11 +5,11 @@ import pypdfium2
 import pytest
 import requests
 
-import vnoi_pdf
+from vnoi_mcp import pdf as vnoi_pdf
 from pdf_maker import W, line, paragraph, pdf, table, text
-from vnoi_pdf import Table, download, read_pages, read_statement
-from vnoi_read_statement import get_problem, get_samples
-from vnoi_session import VnoiError, session_with
+from vnoi_mcp.pdf import Table, download, read_pages, read_statement
+from vnoi_mcp.read_statement import get_problem, get_samples
+from vnoi_mcp.session import VnoiError, session_with
 
 FILLER = paragraph(800, "This statement has enough words to be told apart from a scanned page.", "It goes on for one more line.")
 HEAD = [["Sample Input"], ["Sample Output"]]
@@ -228,13 +228,12 @@ def test_only_vnoi_hosts_are_contacted(web, url):
     assert web[1] == []
 
 
-def test_download_limits(web, monkeypatch):
+def test_download_limits(web):
     url = "https://oj.vnoi.info/x.pdf"
-    monkeypatch.setattr(vnoi_pdf, "MAX_BYTES", 10)
     for reply, message in (((200, {}, b"x" * 11), "lớn hơn"), ((404, {}, b""), "HTTP 404")):
         web[0][url] = reply
         with pytest.raises(VnoiError, match=message):
-            download(session_with(""), url)
+            download(session_with(""), url, limit=10)
 
 
 def test_get_problem_and_samples_read_the_pdf(web, tmp_path):
@@ -254,7 +253,7 @@ def test_get_problem_and_samples_read_the_pdf(web, tmp_path):
 def test_a_bad_pdf_still_returns_the_rest(web, monkeypatch, reply, reason):
     if reply == (200, {}, None):              # lỗi lạ trong lúc phân tích file
         reply = (200, {}, b"x")
-        monkeypatch.setattr("vnoi_read_statement.read_statement", lambda *a: [][0])
+        monkeypatch.setattr("vnoi_mcp.read_statement.read_statement", lambda *a: [][0])
     web[0]["https://oj.vnoi.info/problem/x"] = (200, {}, PAGE.format("/x.pdf").encode())
     web[0]["https://oj.vnoi.info/x.pdf"] = reply
     md = get_problem(session_with(""), "x")

@@ -5,7 +5,7 @@ from datetime import datetime
 import requests
 from bs4 import BeautifulSoup
 
-from vnoi_session import VnoiError, check_id, current_user, fetch, url_for
+from vnoi_mcp.session import VnoiError, check_id, current_user, fetch, url_for
 
 STATUSES = ("AC", "PAC", "WA", "TLE", "MLE", "OLE", "IR", "RTE", "CE", "IE", "AB")
 MAX_PAGE_ROWS = 50                            # VNOJ hiện 50 bài mỗi trang

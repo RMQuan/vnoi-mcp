@@ -3,9 +3,9 @@ import re
 import requests
 from bs4 import BeautifulSoup, Tag
 
-from vnoi_history import has_next_page
-from vnoi_read_statement import to_markdown
-from vnoi_session import BASE_URL, LOGIN_ERROR, VnoiError, fetch, logged_out, make_session, plain, url_for
+from vnoi_mcp.history import has_next_page
+from vnoi_mcp.read_statement import to_markdown
+from vnoi_mcp.session import BASE_URL, LOGIN_ERROR, VnoiError, fetch, logged_out, make_session, plain, url_for
 
 # Chỉ khớp link tới chính bài đó, không khớp /problem/<mã>/submissions/...
 PROBLEM_HREF = re.compile(r"^/problem/([^/]+)/?$")

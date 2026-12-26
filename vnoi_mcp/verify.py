@@ -17,11 +17,11 @@ from pathlib import Path
 
 import requests
 
-from vnoi_compare import MAX_SUBMISSIONS, batch_status, compare, safe_time_limits
-from vnoi_contest import check_contest
-from vnoi_result import MAX_WAIT, SEVERITY, wait_graded
-from vnoi_session import VnoiError, current_user, server_now, write_atomically
-from vnoi_submit import (UncertainSubmission, check_form, find_lost_submission, read_source, resolve_language,
+from vnoi_mcp.compare import MAX_SUBMISSIONS, batch_status, compare, safe_time_limits
+from vnoi_mcp.contest import check_contest
+from vnoi_mcp.result import MAX_WAIT, SEVERITY, wait_graded
+from vnoi_mcp.session import VnoiError, current_user, server_now, write_atomically
+from vnoi_mcp.submit import (UncertainSubmission, check_form, find_lost_submission, read_source, resolve_language,
                          submit_form, submit_problem)
 
 SETTLE = 60                                   # số giây chờ trước khi tin rằng một lần nộp mất phản hồi đã không tới nơi

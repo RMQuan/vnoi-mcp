@@ -14,7 +14,7 @@ import requests
 from bs4 import BeautifulSoup, Tag
 from dotenv import dotenv_values
 
-ENV_FILE = Path(__file__).parent / ".env"
+ENV_FILE = Path(__file__).parent.parent / ".env"       # cạnh thư mục code: gốc repo nếu cài bằng git clone
 # Cookie do vnoi_login lưu. Để ngoài thư mục code vì bản cài bằng uvx nằm trong cache, có thể bị xóa.
 SESSION_FILE = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "vnoi-mcp" / "session.json"
 BASE_URL = "https://oj.vnoi.info"
@@ -204,12 +204,17 @@ def post_action(s: requests.Session, url: str, form: Tag, referer: str) -> reque
     return r
 
 
-def current_user(s: requests.Session) -> str:
-    """Username của tài khoản đang dùng"""
-    m = re.search(r'href="/submissions/user/([^/"]+)/"', fetch(s, url_for("user")))
+def username_in(html: str) -> str:
+    """Username đọc từ trang cá nhân (/user)"""
+    m = re.search(r'href="/submissions/user/([^/"]+)/"', html)
     if m is None:
         raise VnoiError("Đã đăng nhập nhưng không đọc được username từ trang cá nhân")
     return m.group(1)
+
+
+def current_user(s: requests.Session) -> str:
+    """Username của tài khoản đang dùng"""
+    return username_in(fetch(s, url_for("user")))
 
 
 if __name__ == "__main__":

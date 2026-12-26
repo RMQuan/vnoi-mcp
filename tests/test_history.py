@@ -3,11 +3,11 @@ import time
 import pytest
 import requests
 
-import server
-from vnoi_history import (has_next_page, language_key, local_time, my_submissions, parse_submission_list, problem_submissions,
+from vnoi_mcp import server
+from vnoi_mcp.history import (has_next_page, language_key, local_time, my_submissions, parse_submission_list, problem_submissions,
                           raw_source)
-from vnoi_session import VnoiError
-from vnoi_submit import find_lost_submission
+from vnoi_mcp.session import VnoiError
+from vnoi_mcp.submit import find_lost_submission
 
 USER = {"/user": '<a href="/submissions/user/me/">View</a>'}
 

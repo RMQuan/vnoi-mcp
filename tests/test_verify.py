@@ -9,11 +9,11 @@ import time
 import pytest
 import requests
 
-import vnoi_verify
+from vnoi_mcp import verify as vnoi_verify
 from pages import batch, case, contest_page, graded, page, submit_form
-from vnoi_session import VnoiError
-from vnoi_submit import UncertainSubmission
-from vnoi_verify import load_manifest, preview_solutions, verify_solutions
+from vnoi_mcp.session import VnoiError
+from vnoi_mcp.submit import UncertainSubmission
+from vnoi_mcp.verify import load_manifest, preview_solutions, verify_solutions
 
 GOOD = graded(batch(1, "50/50", case(1)), batch(2, "50/50", case(1)), score="100/100")
 SLOW = graded(batch(1, "50/50", case(1)), batch(2, "0/50", case(1, "TLE")))
@@ -217,7 +217,7 @@ def test_second_call_while_the_first_is_running(judge, monkeypatch):
 
 
 def test_lock_works_between_processes_and_dies_with_them(judge, tmp_path):
-    code = ("import sys, time, pathlib, vnoi_verify\nwith vnoi_verify._only_one_run(pathlib.Path(sys.argv[1])):\n"
+    code = ("import sys, time, pathlib\nfrom vnoi_mcp import verify\nwith verify._only_one_run(pathlib.Path(sys.argv[1])):\n"
             "    print('locked', flush=True)\n    time.sleep(60)")
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     other = subprocess.Popen([sys.executable, "-c", code, judge.path], stdout=subprocess.PIPE, text=True, cwd=root,

@@ -13,8 +13,8 @@ from urllib.parse import parse_qs
 
 import requests
 
-import vnoi_session
-from vnoi_session import VnoiError
+from vnoi_mcp import session as vnoi_session
+from vnoi_mcp.session import VnoiError
 
 MAX_BODY = 4096                               # dài hơn thì chắc chắn không phải sessionid
 MAX_READ = 1 << 20
