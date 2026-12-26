@@ -1,11 +1,9 @@
-import asyncio
-
 import pytest
 
-from vnoi_mcp import server
 from pages import batch, case, graded, page
-from vnoi_mcp.compare import compare_submissions
 from vnoi_mcp.session import VnoiError
+from vnoi_mcp.setters.compare import compare_submissions
+
 
 STD = graded(batch(1, "50/50", case(1, seconds="0.1")), batch(2, "50/50", case(1, seconds="1.5")), score="100/100")
 BRUTE = graded(batch(1, "50/50", case(1)), batch(2, "0/50", case(1, "TLE")))
@@ -46,16 +44,6 @@ def test_without_batches(fake, html):
 def test_bad_input(fake, html, pages, correct, wrong, message):
     with pytest.raises(VnoiError, match=message):
         run(fake, html, pages, correct, wrong)
-
-
-def test_server_exposes_tools_and_prompts():
-    tools = {t.name for t in asyncio.run(server.mcp.list_tools())}
-    assert tools == {"vnoi_login", "vnoi_check_login", "vnoi_search_problems", "vnoi_list_problems", "vnoi_get_problem", "vnoi_submit",
-                     "vnoi_get_result", "vnoi_my_submissions", "vnoi_compare_submissions", "vnoi_get_source",
-                     "vnoi_abort_submission", "vnoi_join_contest", "vnoi_leave_contest", "vnoi_problem_submissions",
-                     "vnoi_get_editorial", "vnoi_get_samples", "vnoi_view_images", "vnoi_list_contests", "vnoi_preview_solutions", "vnoi_verify_solutions",
-                     "vnoi_get_ranking"}
-    assert {p.name for p in asyncio.run(server.mcp.list_prompts())} == {"giai_bai", "kiem_tra_de"}
 
 
 def test_skipped_tests_are_not_counted_as_passed(fake, html):

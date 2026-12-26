@@ -3,10 +3,11 @@ from datetime import datetime, timedelta, timezone
 import pytest
 import requests
 
+from pages import NOT_RUN, PENDING, case, contest_page, graded, page, submit_form
 from vnoi_mcp import server
-from pages import case, contest_page, graded, submit_form
-from vnoi_mcp.session import VnoiError
-from vnoi_mcp.submit import UncertainSubmission, find_lost_submission, read_source, submit_problem
+from vnoi_mcp.session import BASE_URL, VnoiError
+from vnoi_mcp.submissions.submit import UncertainSubmission, abort_submission, find_lost_submission, read_source, submit_problem
+
 
 FORM = "/problem/abc/submit"
 OK = (302, {"Location": "/submission/123"}, "")
@@ -168,3 +169,31 @@ def test_history_without_times_is_not_a_no(fake):
     with pytest.raises(VnoiError, match="không đọc được giờ nộp"):
         find_lost_submission(fake(routes), "abc", CODE, "C++17", 0)
     assert find_lost_submission(fake(routes), "abc", CODE, "C++17", 0, skip={"777"}) is None
+
+
+QUEUED = page("<h4>queued</h4>", after=PENDING)
+ABORTED = page("<h3>Execution Results</h3><br><b>Submission aborted!</b>")
+
+
+@pytest.mark.parametrize("after, expected", [
+    (ABORTED, "Đã hủy submission 9"), (NOT_RUN, "Đã hủy submission 9"),
+    (graded(case(1)), "đã chấm xong (AC) trước khi kịp hủy"), (QUEUED, "Chưa xác nhận được")])
+def test_abort(fake, after, expected):
+    s = fake({"/submission/9": [QUEUED, after]}, (302, {"Location": "/submission/9"}, ""))
+    assert expected in abort_submission(s, "9")
+    assert [p[0] for p in s.posts] == [f"{BASE_URL}/submission/9/abort"]
+
+
+@pytest.mark.parametrize("html, message", [
+    (graded(case(1)), "đã chấm xong"), (NOT_RUN, "có thể đã bị hủy"), (page("<h4>queued</h4>"), "không có quyền"), ("LOGIN", "cookie hết hạn")])
+def test_abort_refused_without_posting(fake, html, message):
+    s = fake({"/submission/9": html}, (302, {"Location": "/contest/cup"}, ""))
+    with pytest.raises(VnoiError, match=message):
+        abort_submission(s, "9")
+    assert not s.posts
+
+
+def test_abort_forbidden_by_vnoi(fake):
+    s = fake({"/submission/9": QUEUED}, (403, {}, "<h1>403</h1>"))
+    with pytest.raises(VnoiError, match="không cho hủy"):
+        abort_submission(s, "9")

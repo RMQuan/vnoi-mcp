@@ -28,18 +28,21 @@ GitHub Actions runs both on Linux, macOS and Windows for every pull request.
 
 ## Where things are
 
-The code is in `vnoi_mcp/`.
+The code is in `vnoi_mcp/`, grouped by what you do on VNOI. Tests are in `tests/`, one file per module or feature.
 
-| File | Role |
+| Path | Role |
 |---|---|
-| `server.py` | MCP tools and prompts |
-| `login.py`, `login_page.py` | Logging in through the default browser |
+| `server.py` | MCP tools, prompts and the command line |
+| `account/` | Logging in: finding the default browser, the login window, the page for pasting a cookie |
+| `problems/` | Search, statements, samples and drawings. `page.py` holds what they share |
+| `pdf/` | PDF statements: `layout.py` rebuilds lines and tables, `statement.py` picks out the problem and its samples, `render.py` draws pages |
+| `contests/` | Contest lists, contest rules with joining and leaving, rankings |
+| `submissions/` | Submitting, results and submission lists |
+| `setters/` | Comparing and verifying solutions |
 | `session.py` | Settings, saved login, requests and error messages |
-| `read_problem.py`, `read_statement.py` | Problem and contest lists, statements, their drawings and editorials |
-| `pdf.py`, `pdf_view.py` | Text, formulas and samples from PDF statements; pages as images |
-| `submit.py`, `result.py`, `history.py` | Submitting, results and submission lists |
-| `contest.py`, `ranking.py` | Contest rules, joining and leaving; rankings |
-| `compare.py`, `verify.py` | Setter tools |
+| `filters.py`, `markdown.py` | Shared by the lists and by everything that shows a statement |
+
+Imports go one way: `setters` → `submissions`, `problems` → `contests` → the shared files. Keep it that way to avoid import cycles.
 
 The `server.py` at the root only starts the package. Existing setups run it with `uv run server.py`, so keep it.
 
@@ -49,7 +52,7 @@ The parsers are tested with trimmed copies of public VNOI pages in `tests/fixtur
 
 Be careful when testing against the live site: every submission is real, and judging capacity is shared.
 
-`uv run python tests/live_check.py` reads about a dozen public VNOI pages without logging in, and tells you which parsers no longer work. GitHub runs it every Monday and opens an issue when something breaks.
+`uv run python scripts/live_check.py` reads about a dozen public VNOI pages without logging in, and tells you which parsers no longer work. GitHub runs it every Monday and opens an issue when something breaks.
 
 ## Releasing
 

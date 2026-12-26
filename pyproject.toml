@@ -35,15 +35,15 @@ vnoi-mcp = "vnoi_mcp.server:main"
 requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
-[tool.setuptools]
-packages = ["vnoi_mcp"]
+[tool.setuptools.packages.find]
+include = ["vnoi_mcp*"]
 
 [tool.setuptools.dynamic]
 version = { attr = "vnoi_mcp.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = [".", "tests"]
+pythonpath = [".", "tests/helpers"]
 
 [dependency-groups]
 dev = [

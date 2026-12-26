@@ -215,7 +215,3 @@ def username_in(html: str) -> str:
 def current_user(s: requests.Session) -> str:
     """Username của tài khoản đang dùng"""
     return username_in(fetch(s, url_for("user")))
-
-
-if __name__ == "__main__":
-    print("✅ Đã đăng nhập:", current_user(make_session()))

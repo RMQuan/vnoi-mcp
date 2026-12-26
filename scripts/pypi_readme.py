@@ -1,5 +1,5 @@
 """Đổi link tương đối trong README.md thành link đầy đủ trước khi đóng gói: trang PyPI không biết docs/tools.md nằm ở đâu.
-Cách dùng: python3 .github/pypi_readme.py v0.2.0"""
+Cách dùng: python3 scripts/pypi_readme.py v0.2.0"""
 import re
 import sys
 from pathlib import Path

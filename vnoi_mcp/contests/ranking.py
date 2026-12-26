@@ -12,8 +12,10 @@ from urllib.parse import urljoin
 import requests
 from bs4 import BeautifulSoup
 
-from vnoi_mcp.contest import current_contest
-from vnoi_mcp.session import BASE_URL, VnoiError, fetch, page_message, server_now, session_cookie, session_with, url_for, username_in
+from vnoi_mcp.contests.participation import current_contest
+from vnoi_mcp.session import (
+    BASE_URL, VnoiError, fetch, page_message, server_now, session_cookie, session_with, url_for, username_in,
+)
 
 MAX_TOP = 100
 AROUND = 2                                    # số người hiện ở ngay trên và ngay dưới tài khoản

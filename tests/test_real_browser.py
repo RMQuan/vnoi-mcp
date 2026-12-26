@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 import requests
 
-from vnoi_mcp import login as vnoi_login
-from vnoi_mcp import session as vnoi_session
-from vnoi_mcp.login_page import LocalServer
+from vnoi_mcp import session
+from vnoi_mcp.account import login
+from vnoi_mcp.account.paste_page import LocalServer
 
 pytestmark = pytest.mark.skipif(not os.environ.get("VNOI_TEST_REAL_BROWSER"), reason="cần VNOI_TEST_REAL_BROWSER=1")
 real_sleep, real_send = time.sleep, requests.Session.send
@@ -53,21 +53,21 @@ def test_real_browser(monkeypatch):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     monkeypatch.setattr(time, "sleep", real_sleep)
     monkeypatch.setattr("requests.sessions.Session.send", real_send)
-    monkeypatch.setattr(vnoi_session, "BASE_URL", f"http://127.0.0.1:{server.server_port}")
-    monkeypatch.setattr(vnoi_session, "DOMAIN", "127.0.0.1")
-    monkeypatch.setattr(vnoi_login, "_job", None)
-    monkeypatch.setattr(vnoi_login, "has_screen", lambda: True)         # chạy ẩn nên không cần màn hình thật
+    monkeypatch.setattr(session, "BASE_URL", f"http://127.0.0.1:{server.server_port}")
+    monkeypatch.setattr(session, "DOMAIN", "127.0.0.1")
+    monkeypatch.setattr(login, "_job", None)
+    monkeypatch.setattr(login, "has_screen", lambda: True)         # chạy ẩn nên không cần màn hình thật
     if real_browser:
         monkeypatch.setenv("VNOI_BROWSER", real_browser)
-    default, other = vnoi_login.find_browsers()
+    default, other = login.find_browsers()
     print(f"default: {default}\nother: {other}")         # không dấu: Windows trên CI in bằng cp1252
-    monkeypatch.setattr(vnoi_login, "find_browsers", lambda: (default or other, None))
-    browser = vnoi_login._Browser
-    monkeypatch.setattr(vnoi_login, "_Browser", lambda command, url: browser([*command, "--headless=new"], url))
+    monkeypatch.setattr(login, "find_browsers", lambda: (default or other, None))
+    browser = login.Browser
+    monkeypatch.setattr(login, "Browser", lambda command, url: browser([*command, "--headless=new"], url))
     before = set(Path(tempfile.gettempdir()).glob("vnoi-login-*"))
     try:
-        assert vnoi_login.login(wait=90, switch_account=True) == "Đã đăng nhập VNOI với tài khoản tester"
-        assert vnoi_session.session_cookie() == "signedin"
+        assert login.login(wait=90, switch_account=True) == "Đã đăng nhập VNOI với tài khoản tester"
+        assert session.session_cookie() == "signedin"
         assert set(Path(tempfile.gettempdir()).glob("vnoi-login-*")) == before
     finally:
         server.shutdown()

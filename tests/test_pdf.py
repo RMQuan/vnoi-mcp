@@ -5,11 +5,15 @@ import pypdfium2
 import pytest
 import requests
 
-from vnoi_mcp import pdf as vnoi_pdf
 from pdf_maker import W, line, paragraph, pdf, table, text
-from vnoi_mcp.pdf import Table, download, read_pages, read_statement
-from vnoi_mcp.read_statement import get_problem, get_samples
+from vnoi_mcp.pdf import layout, statement
+from vnoi_mcp.pdf.layout import Table, read_pages
+from vnoi_mcp.pdf.statement import read_statement
+from vnoi_mcp.problems.page import download
+from vnoi_mcp.problems.samples import get_samples
+from vnoi_mcp.problems.statement import get_problem
 from vnoi_mcp.session import VnoiError, session_with
+
 
 FILLER = paragraph(800, "This statement has enough words to be told apart from a scanned page.", "It goes on for one more line.")
 HEAD = [["Sample Input"], ["Sample Output"]]
@@ -94,8 +98,8 @@ def test_samples_with_the_heading_above_the_frame():
     ("Dữ liệu vào", "Kết quả ra", True), ("Sample Input #2", "Sample Output #2", True), ("Ví dụ input:", "Ví dụ output:", True),
     ("File dữ liệu vào", "File kết quả", False), ("Output", "Input format", False), ("Inputs", "Outputs", False)])
 def test_sample_headings(left, right, found):
-    cells = [vnoi_pdf.Cell(0, 1, [vnoi_pdf.Line(words, 0, 10, 1)]) for words in (left, right)]
-    assert vnoi_pdf._sample_columns(cells) == ((0, 1) if found else None)
+    cells = [layout.Cell(0, 1, [layout.Line(words, 0, 10, 1)]) for words in (left, right)]
+    assert statement._sample_columns(cells) == ((0, 1) if found else None)
 
 
 def test_other_tables_stay_tables():
@@ -156,12 +160,12 @@ def test_unreadable_files():
     with pytest.raises(VnoiError, match="hỏng"):
         read_pages(b"%PDF-1.4 rac")
     with pytest.raises(VnoiError, match="giới hạn"):
-        read_pages(pdf(*[[FILLER]] * (vnoi_pdf.MAX_PAGES + 1)))
+        read_pages(pdf(*[[FILLER]] * (layout.MAX_PAGES + 1)))
     assert any("Trang 2" in note for note in read([FILLER, paragraph(700, "x" * 80, "y" * 80)], []).notes)
 
 
 def test_too_many_characters_on_a_page(monkeypatch):
-    monkeypatch.setattr(vnoi_pdf, "MAX_CHARS", 50)
+    monkeypatch.setattr(layout, "MAX_CHARS", 50)
     with pytest.raises(VnoiError, match="quá giới hạn"):
         read([FILLER])
 
@@ -170,11 +174,11 @@ def test_pdfium_is_only_used_under_the_lock(monkeypatch):
     real = pypdfium2.PdfDocument              # PDFium không chịu được nhiều luồng cùng lúc, có thể làm sập cả server
 
     def guarded(data):
-        assert vnoi_pdf._pdfium_lock.locked()
+        assert layout._pdfium_lock.locked()
         return real(data)
     monkeypatch.setattr(pypdfium2, "PdfDocument", guarded)
     assert read([FILLER]).notes == []
-    assert not vnoi_pdf._pdfium_lock.locked()
+    assert not layout._pdfium_lock.locked()
 
 
 def test_parallel_reads():
@@ -253,7 +257,7 @@ def test_get_problem_and_samples_read_the_pdf(web, tmp_path):
 def test_a_bad_pdf_still_returns_the_rest(web, monkeypatch, reply, reason):
     if reply == (200, {}, None):              # lỗi lạ trong lúc phân tích file
         reply = (200, {}, b"x")
-        monkeypatch.setattr("vnoi_mcp.read_statement.read_statement", lambda *a: [][0])
+        monkeypatch.setattr("vnoi_mcp.problems.page.read_statement", lambda *a: [][0])
     web[0]["https://oj.vnoi.info/problem/x"] = (200, {}, PAGE.format("/x.pdf").encode())
     web[0]["https://oj.vnoi.info/x.pdf"] = reply
     md = get_problem(session_with(""), "x")

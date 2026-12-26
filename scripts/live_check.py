@@ -1,6 +1,6 @@
 """Đọc thử vài trang CÔNG KHAI của VNOI thật, không đăng nhập, để biết sớm khi VNOI đổi giao diện.
 
-Không phải test của pytest: chạy bằng `uv run python tests/live_check.py`, và GitHub tự chạy mỗi tuần (live-check.yml).
+Không phải test của pytest: chạy bằng `uv run python scripts/live_check.py`, và GitHub tự chạy mỗi tuần (live-check.yml).
 Mã thoát: 0 = đọc được hết, 1 = có trang đọc sai (cần sửa tool), 2 = không vào được VNOI nên chưa biết gì.
 Không kiểm tra được những gì cần tài khoản: nộp bài, trang kết quả, vào contest."""
 import sys
@@ -9,12 +9,15 @@ import time
 import requests
 from bs4 import BeautifulSoup
 
-from vnoi_mcp.contest import contest_status
-from vnoi_mcp.history import problem_submissions
-from vnoi_mcp.ranking import get_ranking, load_history, load_ranking, replay
-from vnoi_mcp.read_problem import list_contests, list_problems, search_problems
-from vnoi_mcp.read_statement import get_editorial, get_problem, get_samples, get_time_limits, view_images
+from vnoi_mcp.contests.listing import list_contests, list_problems
+from vnoi_mcp.contests.participation import contest_status
+from vnoi_mcp.contests.ranking import get_ranking, load_history, load_ranking, replay
+from vnoi_mcp.problems.images import view_images
+from vnoi_mcp.problems.samples import get_samples
+from vnoi_mcp.problems.search import search_problems
+from vnoi_mcp.problems.statement import get_editorial, get_problem, get_time_limits
 from vnoi_mcp.session import LOGIN_ERROR, VnoiError, current_user, fetch, logged_out, session_with, url_for
+from vnoi_mcp.submissions.history import problem_submissions
 
 CONTEST = "vnoicup25_r1"                      # đã kết thúc, có đủ bảng xếp hạng, bản phát lại và lời giải
 BLOCKED = {403, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524}              # bị chặn hoặc máy chủ hỏng, không phải đổi giao diện

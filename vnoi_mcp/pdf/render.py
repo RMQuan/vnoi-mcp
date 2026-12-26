@@ -6,7 +6,7 @@ import re
 import struct
 import zlib
 
-from vnoi_mcp.pdf import open_pdf
+from vnoi_mcp.pdf.layout import open_pdf
 from vnoi_mcp.session import VnoiError
 
 MAX_VIEW_PAGES = 5                            # mỗi lần gọi, vì mỗi ảnh tốn cỡ vài nghìn token

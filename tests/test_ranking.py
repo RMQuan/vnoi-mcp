@@ -4,9 +4,11 @@ import json
 
 import pytest
 
-from vnoi_mcp import ranking, server
-from vnoi_mcp.ranking import get_ranking, rank, replay
+from vnoi_mcp import server
+from vnoi_mcp.contests import ranking
+from vnoi_mcp.contests.ranking import get_ranking, rank, replay
 from vnoi_mcp.session import VnoiError, save_session
+
 
 PROBLEMS = [{"id": 1, "code": "c_a", "label": "A", "name": "Alpha", "points": 100.0},
             {"id": 2, "code": "c_b", "label": "B", "name": "Beta", "points": 100.0}]

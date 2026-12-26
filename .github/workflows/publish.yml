@@ -25,7 +25,7 @@ jobs:
             exit 1
           fi
       - run: uv run --locked pytest -q
-      - run: python3 .github/pypi_readme.py "$GITHUB_REF_NAME"
+      - run: python3 scripts/pypi_readme.py "$GITHUB_REF_NAME"
       - run: uv build
       - name: The built package must start on its own
         run: uvx --from "$(ls dist/*.whl)" vnoi-mcp --version

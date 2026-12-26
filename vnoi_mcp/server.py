@@ -8,17 +8,20 @@ from mcp.server.mcpserver import Image
 from mcp.types import ToolAnnotations
 
 from vnoi_mcp import __version__
-from vnoi_mcp.compare import compare_submissions
-from vnoi_mcp.contest import join_contest, leave_contest
-from vnoi_mcp.history import MAX_PAGE_ROWS, local_time, my_submissions, problem_submissions, raw_source
-from vnoi_mcp.login import login, login_by_paste
-from vnoi_mcp.ranking import get_ranking
-from vnoi_mcp.read_problem import list_contests, list_problems, search_problems
-from vnoi_mcp.read_statement import get_editorial, get_problem, get_samples, view_images
-from vnoi_mcp.result import get_result
+from vnoi_mcp.account.login import login, login_by_paste
+from vnoi_mcp.contests.listing import list_contests, list_problems
+from vnoi_mcp.contests.participation import join_contest, leave_contest
+from vnoi_mcp.contests.ranking import get_ranking
+from vnoi_mcp.problems.images import view_images
+from vnoi_mcp.problems.samples import get_samples
+from vnoi_mcp.problems.search import search_problems
+from vnoi_mcp.problems.statement import get_editorial, get_problem
 from vnoi_mcp.session import VnoiError, current_user, forget_session, hide_cookie, make_session
-from vnoi_mcp.submit import abort_submission, read_source, submit_problem
-from vnoi_mcp.verify import preview_solutions, verify_solutions
+from vnoi_mcp.setters.compare import compare_submissions
+from vnoi_mcp.setters.verify import preview_solutions, verify_solutions
+from vnoi_mcp.submissions.history import MAX_PAGE_ROWS, local_time, my_submissions, problem_submissions, raw_source
+from vnoi_mcp.submissions.result import get_result
+from vnoi_mcp.submissions.submit import abort_submission, read_source, submit_problem
 
 mcp = MCPServer("vnoi", version=__version__, instructions=(
     "Công cụ đọc đề, nộp bài và xem kết quả trên VNOI Online Judge. "
@@ -379,7 +382,3 @@ def main():
             print("✅", login_by_paste() if args.paste else login(wait=None, switch_account=True))
         except VnoiError as e:
             parser.exit(1, f"Lỗi: {e}\n")
-
-
-if __name__ == "__main__":
-    main()

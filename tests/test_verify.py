@@ -9,11 +9,12 @@ import time
 import pytest
 import requests
 
-from vnoi_mcp import verify as vnoi_verify
 from pages import batch, case, contest_page, graded, page, submit_form
 from vnoi_mcp.session import VnoiError
-from vnoi_mcp.submit import UncertainSubmission
-from vnoi_mcp.verify import load_manifest, preview_solutions, verify_solutions
+from vnoi_mcp.setters import verify
+from vnoi_mcp.setters.verify import load_manifest, preview_solutions, verify_solutions
+from vnoi_mcp.submissions.submit import UncertainSubmission
+
 
 GOOD = graded(batch(1, "50/50", case(1)), batch(2, "50/50", case(1)), score="100/100")
 SLOW = graded(batch(1, "50/50", case(1)), batch(2, "0/50", case(1, "TLE")))
@@ -49,8 +50,8 @@ def judge(monkeypatch, tmp_path, fake, html):
 
     j = Judge()
     j.sent = []
-    monkeypatch.setattr(vnoi_verify, "submit_problem", j.submit)
-    monkeypatch.setattr(vnoi_verify, "find_lost_submission", lambda *a: j.lost)
+    monkeypatch.setattr(verify, "submit_problem", j.submit)
+    monkeypatch.setattr(verify, "find_lost_submission", lambda *a: j.lost)
     return j
 
 
@@ -97,10 +98,10 @@ def test_out_of_time_then_resume(judge):
 def test_interrupted_before_the_id_was_saved(judge, monkeypatch):
     def killed(*args):
         raise KeyboardInterrupt               # client tắt server đúng lúc đang nộp
-    monkeypatch.setattr(vnoi_verify, "submit_problem", killed)
+    monkeypatch.setattr(verify, "submit_problem", killed)
     with pytest.raises(KeyboardInterrupt):
         judge.run()
-    monkeypatch.setattr(vnoi_verify, "submit_problem", judge.submit)
+    monkeypatch.setattr(verify, "submit_problem", judge.submit)
     judge.lost = "104"
     judge.run(wait=0)
     assert judge.sent == []                   # tìm lại bài cũ, không nộp lại
@@ -109,7 +110,7 @@ def test_interrupted_before_the_id_was_saved(judge, monkeypatch):
 def test_refusal_stops_the_whole_run(judge, monkeypatch):
     def refuse(*args):
         raise VnoiError("ĐÃ CHẶN")
-    monkeypatch.setattr(vnoi_verify, "submit_problem", refuse)
+    monkeypatch.setattr(verify, "submit_problem", refuse)
     with pytest.raises(VnoiError, match="Dừng ở std.cpp: ĐÃ CHẶN"):
         judge.run()
 
@@ -154,10 +155,10 @@ def lose_the_reply(judge, monkeypatch):
     def lost(s, problem, code, language):
         judge.sent.append((code, language))
         raise UncertainSubmission("KHÔNG RÕ")
-    monkeypatch.setattr(vnoi_verify, "submit_problem", lost)
+    monkeypatch.setattr(verify, "submit_problem", lost)
     with pytest.raises(VnoiError, match="Dừng ở std.cpp: KHÔNG RÕ"):
         judge.run()
-    monkeypatch.setattr(vnoi_verify, "submit_problem", judge.submit)
+    monkeypatch.setattr(verify, "submit_problem", judge.submit)
 
 
 def test_unknown_submission_is_not_sent_again_right_away(judge, monkeypatch):
@@ -175,7 +176,7 @@ def test_unknown_submission_is_not_sent_again_right_away(judge, monkeypatch):
 def test_recovery_searches_the_same_language_and_skips_known_ids(judge, monkeypatch):
     judge.run(wait=0)
     seen = []
-    monkeypatch.setattr(vnoi_verify, "find_lost_submission", lambda s, *args: seen.append(args) or "102")
+    monkeypatch.setattr(verify, "find_lost_submission", lambda s, *args: seen.append(args) or "102")
     state = json.loads(judge.state.read_text())
     digest = load_manifest(judge.manifest)[1][1].digest
     state["solutions"]["brute.cpp"] = {"digest": digest, "started": 5.0}
@@ -188,10 +189,10 @@ def test_recovery_searches_the_same_language_and_skips_known_ids(judge, monkeypa
 def test_refused_submission_can_be_retried_at_once(judge, monkeypatch, error):
     def refuse(*args):
         raise error
-    monkeypatch.setattr(vnoi_verify, "submit_problem", refuse)
+    monkeypatch.setattr(verify, "submit_problem", refuse)
     with pytest.raises(type(error)):
         judge.run()
-    monkeypatch.setattr(vnoi_verify, "submit_problem", judge.submit)
+    monkeypatch.setattr(verify, "submit_problem", judge.submit)
     assert judge.run().startswith("Tất cả 3") and len(judge.sent) == 3
 
 
@@ -202,7 +203,7 @@ def test_second_call_while_the_first_is_running(judge, monkeypatch):
         inside.set()
         leave.wait(20)
         return judge.submit(*args)
-    monkeypatch.setattr(vnoi_verify, "submit_problem", slow)
+    monkeypatch.setattr(verify, "submit_problem", slow)
     first = threading.Thread(target=judge.run)
     first.start()
     inside.wait(20)
@@ -217,7 +218,7 @@ def test_second_call_while_the_first_is_running(judge, monkeypatch):
 
 
 def test_lock_works_between_processes_and_dies_with_them(judge, tmp_path):
-    code = ("import sys, time, pathlib\nfrom vnoi_mcp import verify\nwith verify._only_one_run(pathlib.Path(sys.argv[1])):\n"
+    code = ("import sys, time, pathlib\nfrom vnoi_mcp.setters import verify\nwith verify._only_one_run(pathlib.Path(sys.argv[1])):\n"
             "    print('locked', flush=True)\n    time.sleep(60)")
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     other = subprocess.Popen([sys.executable, "-c", code, judge.path], stdout=subprocess.PIPE, text=True, cwd=root,
@@ -296,7 +297,7 @@ def test_unreadable_history_never_leads_to_a_second_submission(judge, monkeypatc
     lose_the_reply(judge, monkeypatch)
     def unreadable(*args):
         raise VnoiError("không đọc được giờ nộp")
-    monkeypatch.setattr(vnoi_verify, "find_lost_submission", unreadable)
+    monkeypatch.setattr(verify, "find_lost_submission", unreadable)
     judge.session.clock_skew = 3600.0         # chờ bao lâu cũng không tự nộp lại
     with pytest.raises(VnoiError, match="không đọc được giờ nộp"):
         judge.run()

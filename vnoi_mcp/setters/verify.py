@@ -17,12 +17,14 @@ from pathlib import Path
 
 import requests
 
-from vnoi_mcp.compare import MAX_SUBMISSIONS, batch_status, compare, safe_time_limits
-from vnoi_mcp.contest import check_contest
-from vnoi_mcp.result import MAX_WAIT, SEVERITY, wait_graded
+from vnoi_mcp.contests.participation import check_contest
 from vnoi_mcp.session import VnoiError, current_user, server_now, write_atomically
-from vnoi_mcp.submit import (UncertainSubmission, check_form, find_lost_submission, read_source, resolve_language,
-                         submit_form, submit_problem)
+from vnoi_mcp.setters.compare import MAX_SUBMISSIONS, batch_status, compare, safe_time_limits
+from vnoi_mcp.submissions.result import MAX_WAIT, SEVERITY, wait_graded
+from vnoi_mcp.submissions.submit import (
+    UncertainSubmission, check_form, find_lost_submission, read_source, resolve_language, submit_form,
+    submit_problem,
+)
 
 SETTLE = 60                                   # số giây chờ trước khi tin rằng một lần nộp mất phản hồi đã không tới nơi
 NOT_AC = "!AC"

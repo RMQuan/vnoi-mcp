@@ -6,15 +6,16 @@ import zlib
 import pytest
 import requests
 
-from vnoi_mcp import server
-from vnoi_mcp import pdf_view as vnoi_pdf_view
-from vnoi_mcp import read_statement as vnoi_read_statement
 from pages import contest_page
 from pdf_maker import line, paragraph, pdf, text
-from vnoi_mcp.pdf import page_list, read_statement
-from vnoi_mcp.pdf_view import draw_pages, parse_pages
-from vnoi_mcp.read_statement import get_problem, view_images
+from vnoi_mcp import server
+from vnoi_mcp.pdf import render
+from vnoi_mcp.pdf.render import draw_pages, parse_pages
+from vnoi_mcp.pdf.statement import page_list, read_statement
+from vnoi_mcp.problems.images import view_images
+from vnoi_mcp.problems.statement import get_problem
 from vnoi_mcp.session import VnoiError
+
 
 FILLER = paragraph(800, "This statement has enough words to be told apart from a scanned page.", "It goes on for one more line.")
 RED = "1 0 0 rg 0 742 100 100 re f"           # ô đỏ 100x100 ở góc trên bên trái trang 595x842
@@ -46,7 +47,7 @@ def decode(png):
 def site(monkeypatch, fake):
     """Trang đề có file PDF cho trước. Trả về hàm tạo session giả."""
     def build(data, name="Apple", extra="", routes=None):
-        monkeypatch.setattr(vnoi_read_statement, "download", lambda s, url: data)
+        monkeypatch.setattr("vnoi_mcp.problems.page.download", lambda s, url: data)
         s = fake({"/problem/cup_a": PAGE.format(name) + extra, "/problem/web": "<div class='content-description'><div>Đề</div></div>",
                   **(routes or {})})
         monkeypatch.setattr(server, "make_session", lambda login=True: s)
@@ -65,12 +66,12 @@ def test_a_page_keeps_its_colours():
 def test_a_heavy_page_becomes_gray_then_smaller(monkeypatch):
     data = pdf([RED, FILLER])
     colour = len(draw_pages(data, [1])[0][1])
-    monkeypatch.setattr(vnoi_pdf_view, "MAX_IMAGE", colour - 1)
+    monkeypatch.setattr(render, "MAX_IMAGE", colour - 1)
     width, height, is_colour, rows = decode(draw_pages(data, [1])[0][1])
     assert (width, height, is_colour) == (1109, 1568, False)
     dark, white = rows[50][25], rows[50][200]                 # mỗi byte là hai pixel cùng mức
     assert white == 0xff and 0 < dark < 0xff and dark >> 4 == dark & 15
-    monkeypatch.setattr(vnoi_pdf_view, "MAX_IMAGE", 1)        # không thể nhẹ tới vậy: vẫn phải trả về ảnh nhỏ nhất
+    monkeypatch.setattr(render, "MAX_IMAGE", 1)        # không thể nhẹ tới vậy: vẫn phải trả về ảnh nhỏ nhất
     assert decode(draw_pages(data, [1])[0][1])[1] == 800
 
 
@@ -78,9 +79,9 @@ def test_one_reply_stays_within_the_limits(monkeypatch):
     data = pdf(*[[FILLER]] * 7)
     assert [n for n, _ in draw_pages(data, [2, 3, 4, 5, 6, 7])] == [2, 3, 4, 5, 6]
     size = len(draw_pages(data, [1])[0][1])
-    monkeypatch.setattr(vnoi_pdf_view, "MAX_TOTAL", 2 * size)
+    monkeypatch.setattr(render, "MAX_TOTAL", 2 * size)
     assert [n for n, _ in draw_pages(data, [1, 2, 3])] == [1, 2]
-    monkeypatch.setattr(vnoi_pdf_view, "MAX_TOTAL", 1)
+    monkeypatch.setattr(render, "MAX_TOTAL", 1)
     assert [n for n, _ in draw_pages(data, [3, 4])] == [3]    # luôn có ít nhất một trang, nếu không sẽ gọi mãi không xong
 
 
@@ -150,7 +151,8 @@ def pictures(monkeypatch, fake):
             if isinstance(data, Exception):
                 raise data
             return data
-        monkeypatch.setattr(vnoi_read_statement, "download", download)
+        monkeypatch.setattr("vnoi_mcp.problems.page.download", download)
+        monkeypatch.setattr("vnoi_mcp.problems.images.download", download)
         images = "".join(f'<p><img src="/martor/{name}"></p>' for name in files)
         embedded = '<object data="/x.pdf"></object>' if document else ""
         return fake({"/problem/cup_a": '<div class="problem-title"><h2>Cup - Apple</h2></div><div class="content-description">'
@@ -180,7 +182,7 @@ def test_a_picture_that_cannot_be_sent_leaves_its_link(pictures):
 def test_pictures_stop_at_the_reply_limits(pictures, monkeypatch):
     files = {f"{i}.png": PNG for i in range(7)}
     assert view_images(pictures(files), "cup_a")[0].endswith('gọi tiếp với pages="6-7".')
-    monkeypatch.setattr(vnoi_read_statement, "MAX_TOTAL", 2 * len(PNG))
+    monkeypatch.setattr("vnoi_mcp.problems.images.MAX_TOTAL", 2 * len(PNG))
     intro, images = view_images(pictures(files), "cup_a")
     assert len(images) == 2 and intro.endswith('gọi tiếp với pages="3-7".')
 
