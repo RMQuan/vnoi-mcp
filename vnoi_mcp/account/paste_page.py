@@ -13,8 +13,8 @@ from urllib.parse import parse_qs
 
 import requests
 
-import vnoi_session
-from vnoi_session import VnoiError
+from vnoi_mcp import session
+from vnoi_mcp.session import VnoiError
 
 MAX_BODY = 4096                               # dài hơn thì chắc chắn không phải sessionid
 MAX_READ = 1 << 20
@@ -49,9 +49,9 @@ def _form(window: str | None, error: str = "") -> str:
     body = f"""
 {f'<p class="error" role="alert">{escape(error)}</p>' if error else ""}
 <ol>
-<li>Mở <a href="{vnoi_session.BASE_URL}/user" target="_blank" rel="noreferrer">VNOI</a> và đăng nhập nếu chưa.</li>
+<li>Mở <a href="{session.BASE_URL}/user" target="_blank" rel="noreferrer">VNOI</a> và đăng nhập nếu chưa.</li>
 <li>Ở tab VNOI đó, nhấn {keys} rồi chọn <b>Application</b> (Firefox, Safari: <b>Storage</b>) → <b>Cookies</b>
-→ <code>{vnoi_session.BASE_URL}</code>.</li>
+→ <code>{session.BASE_URL}</code>.</li>
 <li>Copy giá trị của <code>sessionid</code> và dán vào đây.</li>
 </ol>
 <form method="post">

@@ -6,7 +6,7 @@ from itertools import groupby
 import requests
 from bs4 import BeautifulSoup, Tag
 
-from vnoi_session import VnoiError, check_id, fetch, url_for
+from vnoi_mcp.session import VnoiError, check_id, fetch, url_for
 
 # Thứ tự VNOJ dùng để tính verdict chung: lấy mã đứng sau cùng trong các test
 SEVERITY = ["SC", "AC", "PAC", "WA", "MLE", "TLE", "IR", "RTE", "OLE"]

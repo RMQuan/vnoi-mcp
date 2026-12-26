@@ -8,8 +8,7 @@ import re
 import requests
 from bs4 import BeautifulSoup, Tag
 
-from vnoi_session import (LOGIN_ERROR, VnoiError, fetch, logged_out, page_message, post_action,
-                          setting, url_for)
+from vnoi_mcp.session import LOGIN_ERROR, VnoiError, fetch, logged_out, page_message, post_action, setting, url_for
 
 OVER = "Contest is over"
 VIRTUAL = "Participating virtually"

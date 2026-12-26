@@ -5,7 +5,8 @@ from datetime import datetime
 import requests
 from bs4 import BeautifulSoup
 
-from vnoi_session import VnoiError, check_id, current_user, fetch, url_for
+from vnoi_mcp.filters import has_next_page
+from vnoi_mcp.session import VnoiError, check_id, current_user, fetch, url_for
 
 STATUSES = ("AC", "PAC", "WA", "TLE", "MLE", "OLE", "IR", "RTE", "CE", "IE", "AB")
 MAX_PAGE_ROWS = 50                            # VNOJ hiện 50 bài mỗi trang
@@ -44,12 +45,6 @@ def parse_submission_list(html: str) -> list[dict]:
 def local_time(iso: str | None) -> str:
     """Giờ UTC của danh sách → giờ trên máy người dùng, cho khớp với giờ ở trang kết quả"""
     return f"{datetime.fromisoformat(iso).astimezone():%Y-%m-%d %H:%M:%S}" if iso else "?"
-
-
-def has_next_page(html: str) -> bool:
-    """Nút » ở cuối thanh phân trang còn bấm được không (ít bài thì không có thanh này)"""
-    last = BeautifulSoup(html, "html.parser").select_one("ul.pagination li:last-child")
-    return last is not None and last.find("a") is not None and "disabled-page" not in (last.get("class") or [])
 
 
 def language_key(html: str, language: str) -> str:

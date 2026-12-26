@@ -27,10 +27,10 @@
 
 ## Điểm nổi bật
 
-- **Đề bài AI đọc được.** Đề ở dạng Markdown gọn gàng, đủ công thức, giới hạn và test mẫu, kể cả khi đề [chỉ có file PDF](docs/tools.md#pdf-statements).
+- **Đề bài AI đọc được.** Đề ở dạng Markdown gọn gàng, đủ công thức, giới hạn và test mẫu, kể cả khi đề [chỉ có file PDF](docs/tools.md#pdf-statements). Hình vẽ được đưa dưới dạng ảnh.
 - **Kết quả đủ để sửa bài.** Thấy ngay test sai đầu tiên, điểm từng batch và phản hồi của trình chấm, không chỉ mỗi chữ `WA`.
 - **Luyện tập có chọn lọc.** Tìm bài theo dạng, nguồn đề và điểm, bỏ qua những bài đã giải.
-- **Thi ảo.** Vào contest cũ, nộp bài và rời contest ngay trong khung chat.
+- **Contest và bảng xếp hạng.** Thi ảo contest cũ và biết [ngay phút này mình đứng thứ mấy](docs/tools.md#rankings), hoặc theo dõi contest đang diễn ra.
 - **Kiểm tra chính bộ test.** Người ra đề biết được [lời giải sai nào vẫn lọt qua](docs/problem-setters.md).
 - **Cẩn thận với tài khoản của bạn.** Trợ lý không bao giờ thấy mật khẩu hay cookie, và rớt mạng cũng không dẫn tới nộp lại bừa.
 
@@ -116,10 +116,10 @@ Bài nộp gần nhất của mình ở post sai chỗ nào? Lấy code về s�
 | Việc cần làm | Tool |
 |---|---|
 | **Tìm bài** | `vnoi_search_problems` · `vnoi_list_contests` · `vnoi_list_problems` |
-| **Đọc đề** | `vnoi_get_problem` · `vnoi_get_samples` · `vnoi_view_pdf` · `vnoi_get_editorial` |
+| **Đọc đề** | `vnoi_get_problem` · `vnoi_get_samples` · `vnoi_view_images` · `vnoi_get_editorial` |
 | **Nộp bài** | `vnoi_submit` · `vnoi_get_result` · `vnoi_abort_submission` |
 | **Xem lại** | `vnoi_my_submissions` · `vnoi_problem_submissions` · `vnoi_get_source` |
-| **Thi ảo** | `vnoi_join_contest` · `vnoi_leave_contest` |
+| **Thi** | `vnoi_join_contest` · `vnoi_leave_contest` · `vnoi_get_ranking` |
 | **Kiểm tra bộ test** | `vnoi_preview_solutions` · `vnoi_verify_solutions` · `vnoi_compare_submissions` |
 | **Đăng nhập** | `vnoi_login` · `vnoi_check_login` |
 

@@ -27,10 +27,10 @@
 
 ## Highlights
 
-- **Statements an AI can actually read.** Clean Markdown with formulas, limits and samples, even when the problem is [only a PDF](docs/tools.md#pdf-statements).
+- **Statements an AI can actually read.** Clean Markdown with formulas, limits and samples, even when the problem is [only a PDF](docs/tools.md#pdf-statements). Drawings are shown as images.
 - **Verdicts worth acting on.** See the first failing test, points per batch and judge feedback instead of a bare `WA`.
 - **Practice with a plan.** Search by topic, source and points, and skip what you have already solved.
-- **Virtual contests.** Join a past contest, submit and leave from the chat.
+- **Contests and rankings.** Join a past contest virtually and see [where you would stand at this very minute](docs/tools.md#rankings), or follow a contest that is running now.
 - **Tests for your tests.** Problem setters can check that [every wrong solution is really rejected](docs/problem-setters.md).
 - **Careful with your account.** The assistant never sees your password or cookie, and a dropped connection never turns into a blind resubmission.
 
@@ -119,10 +119,10 @@ Why did my last submission to post fail? Get the source and fix it.
 | To | Use |
 |---|---|
 | **Find** | `vnoi_search_problems` · `vnoi_list_contests` · `vnoi_list_problems` |
-| **Read** | `vnoi_get_problem` · `vnoi_get_samples` · `vnoi_view_pdf` · `vnoi_get_editorial` |
+| **Read** | `vnoi_get_problem` · `vnoi_get_samples` · `vnoi_view_images` · `vnoi_get_editorial` |
 | **Submit** | `vnoi_submit` · `vnoi_get_result` · `vnoi_abort_submission` |
 | **Review** | `vnoi_my_submissions` · `vnoi_problem_submissions` · `vnoi_get_source` |
-| **Compete virtually** | `vnoi_join_contest` · `vnoi_leave_contest` |
+| **Compete** | `vnoi_join_contest` · `vnoi_leave_contest` · `vnoi_get_ranking` |
 | **Check a test set** | `vnoi_preview_solutions` · `vnoi_verify_solutions` · `vnoi_compare_submissions` |
 | **Log in** | `vnoi_login` · `vnoi_check_login` |
 

@@ -1,10 +1,18 @@
 [project]
 name = "vnoi-mcp"
-version = "0.1.0"
+dynamic = ["version"]
 description = "MCP server for VNOI Online Judge: read problems, submit solutions, and fetch verdicts"
 readme = "README.md"
-authors = [
-    { name = "KabiGon", email = "quanhoang23062008@gmail.com" }
+authors = [{ name = "KabiGon" }]
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["mcp", "vnoi", "vnoj", "online-judge", "competitive-programming"]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: Education",
+    "Natural Language :: Vietnamese",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
 ]
 requires-python = ">=3.12"
 dependencies = [
@@ -16,22 +24,26 @@ dependencies = [
     "requests>=2.34.2",
 ]
 
+[project.urls]
+Homepage = "https://github.com/RMQuan/vnoi-mcp"
+Issues = "https://github.com/RMQuan/vnoi-mcp/issues"
+
 [project.scripts]
-vnoi-mcp = "server:main"
+vnoi-mcp = "vnoi_mcp.server:main"
 
 [build-system]
 requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
-[tool.setuptools]
-py-modules = [
-    "server", "vnoi_compare", "vnoi_contest", "vnoi_history", "vnoi_login", "vnoi_login_page", "vnoi_pdf", "vnoi_pdf_view",
-    "vnoi_read_problem", "vnoi_read_statement", "vnoi_result", "vnoi_session", "vnoi_submit", "vnoi_verify",
-]
+[tool.setuptools.packages.find]
+include = ["vnoi_mcp*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "vnoi_mcp.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = [".", "tests"]
+pythonpath = [".", "tests/helpers"]
 
 [dependency-groups]
 dev = [

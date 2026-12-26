@@ -1,4 +1,4 @@
-"""Vẽ trang PDF của đề thành ảnh, cho những gì vnoi_pdf.py không đọc được: hình vẽ, bản scan, công thức mất chữ.
+"""Vẽ trang PDF của đề thành ảnh, cho những gì pdf.py không đọc được: hình vẽ, bản scan, công thức mất chữ.
 
 Client như Claude Desktop chỉ nhận kết quả tới khoảng 1MB, trong khi ảnh màu của một trang scan đã hơn thế. Vì vậy ảnh chỉ
 giữ 16 mức mỗi màu, trang nào vẫn nặng thì chuyển sang xám."""
@@ -6,8 +6,8 @@ import re
 import struct
 import zlib
 
-from vnoi_pdf import open_pdf
-from vnoi_session import VnoiError
+from vnoi_mcp.pdf.layout import open_pdf
+from vnoi_mcp.session import VnoiError
 
 MAX_VIEW_PAGES = 5                            # mỗi lần gọi, vì mỗi ảnh tốn cỡ vài nghìn token
 MAX_TOTAL = 700_000                           # tổng dung lượng ảnh; gửi dạng base64 sẽ dài thêm 1/3
@@ -47,13 +47,13 @@ def _draw(page, longest: int, gray: bool) -> bytes:
 
 
 def parse_pages(spec: str, total: int) -> list[int]:
-    """ "2", "1-3", "1,3-4" → các số trang, đếm từ 1"""
+    """ "2", "1-3", "1,3-4" → các số trang (hoặc số thứ tự của hình), đếm từ 1"""
     pages: list[int] = []
     for part in spec.split(","):
         m = re.fullmatch(r"\s*(\d{1,4})\s*(?:-\s*(\d{1,4})\s*)?", part, re.ASCII)
         first, last = (int(m[1]), int(m[2] or m[1])) if m else (0, 0)
         if not 1 <= first <= last <= total:
-            raise VnoiError(f'Không hiểu pages={spec!r}. File có {total} trang, ví dụ hợp lệ: "1" hoặc "1-{total}"')
+            raise VnoiError(f'Không hiểu pages={spec!r}. Chỉ có từ 1 tới {total}, ví dụ hợp lệ: "1" hoặc "1-{total}"')
         pages += [n for n in range(first, last + 1) if n not in pages]
     return pages
 
