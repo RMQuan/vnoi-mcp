@@ -25,7 +25,7 @@
 
 ## Known limitations
 
-- VNOI has no public API for this, so the tool reads its web pages. A redesign can break it; please [open an issue](https://github.com/RMQuan/vnoi-mcp/issues) if that happens. A weekly check reads the public pages, but it can't see anything that needs an account, such as results.
+- VNOI has no public API for this, so the tool reads its web pages. A redesign can break it; please [open an issue](https://github.com/RMQuan/vnoi-mcp/issues) if that happens.
 - It can only see and do what your account can.
 - Drawings and scanned pages in PDF statements are only available as images. See [PDF statements](tools.md#pdf-statements).
 - Points on VNOI follow how few people solved a problem. Some rarely solved problems still show 0.01, so a low value doesn't always mean easy.
