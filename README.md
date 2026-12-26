@@ -9,7 +9,7 @@
 
 **Solve, submit and debug [VNOI Online Judge](https://oj.vnoi.info) problems from your AI assistant.**
 
-[![Tests](https://img.shields.io/github/actions/workflow/status/RMQuan/vnoi-mcp/test.yml?branch=main&label=tests)](https://github.com/RMQuan/vnoi-mcp/actions/workflows/test.yml) [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776ab)](pyproject.toml) [![Model Context Protocol](https://img.shields.io/badge/MCP-server-6e40c9)](https://modelcontextprotocol.io) [![License: MIT](https://img.shields.io/badge/license-MIT-2da44e)](LICENSE)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776ab?style=flat-square&labelColor=24292f&logo=python&logoColor=white)](pyproject.toml) [![Runs on macOS, Linux and Windows](https://img.shields.io/badge/runs_on-macOS_%C2%B7_Linux_%C2%B7_Windows-2da44e?style=flat-square&labelColor=24292f&logo=gnometerminal&logoColor=white)](#quick-start) [![Model Context Protocol](https://img.shields.io/badge/MCP-server-6e40c9?style=flat-square&labelColor=24292f&logo=modelcontextprotocol&logoColor=white)](https://modelcontextprotocol.io) [![License: MIT](https://img.shields.io/badge/license-MIT-bf5700?style=flat-square&labelColor=24292f&logo=opensourceinitiative&logoColor=white)](LICENSE)
 
 **English** | [Tiếng Việt](README.vi.md)
 
