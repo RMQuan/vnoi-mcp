@@ -1,6 +1,6 @@
 """Đọc thử vài trang CÔNG KHAI của VNOI thật, không đăng nhập, để biết sớm khi VNOI đổi giao diện.
 
-Không phải test của pytest: chạy bằng `uv run python scripts/live_check.py`, và GitHub tự chạy mỗi tuần (live-check.yml).
+Chạy từ máy cá nhân: `uv run python scripts/live_check.py`. GitHub Actions không chạy được vì Cloudflare của VNOI chặn máy của GitHub.
 Mã thoát: 0 = đọc được hết, 1 = có trang đọc sai (cần sửa tool), 2 = không vào được VNOI nên chưa biết gì.
 Không kiểm tra được những gì cần tài khoản: nộp bài, trang kết quả, vào contest."""
 import sys

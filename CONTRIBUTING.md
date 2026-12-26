@@ -52,7 +52,7 @@ The parsers are tested with trimmed copies of public VNOI pages in `tests/fixtur
 
 Be careful when testing against the live site: every submission is real, and judging capacity is shared.
 
-`uv run python scripts/live_check.py` reads about a dozen public VNOI pages without logging in, and tells you which parsers no longer work. GitHub runs it every Monday and opens an issue when something breaks.
+`uv run python scripts/live_check.py` reads about a dozen public VNOI pages without logging in, and tells you which parsers no longer work. Run it before a release, from your own computer: VNOI's Cloudflare blocks GitHub's machines, so it can't run in GitHub Actions.
 
 ## Releasing
 
