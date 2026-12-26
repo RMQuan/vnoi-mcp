@@ -21,6 +21,13 @@ def test_samples_both_layouts():
     assert samples("<h4>Input</h4><pre>n</pre>") == ([], False)
 
 
+@pytest.mark.parametrize("left, right", [("Dữ liệu vào", "Dữ liệu ra"), ("Dữ liệu vào mẫu 1", "Dữ liệu ra mẫu 1"), ("Đầu vào", "Đầu ra"),
+                                         ("Dữ liệu", "Kết quả")])
+def test_vietnamese_headings(left, right):
+    body = f"<h4>Ví dụ</h4><h5>{left}</h5><pre>1</pre><h5>{right}</h5><pre>2</pre>"
+    assert samples(body) == ([{"input": "1", "output": "2"}], False)
+
+
 @pytest.mark.parametrize("body", [
     "<h4>Sample Input</h4><pre>1</pre>",
     "<h4>Sample Output</h4><pre>1</pre>",

@@ -234,16 +234,13 @@ def get_ranking(s: requests.Session, contest_id: str = "", users: list[str] | No
         raise VnoiError("dữ liệu xếp hạng của VNOI có dạng lạ (trang có thể đã đổi)")
     contest = data["contest"]
 
-    head, notes = f"Bảng xếp hạng {key}", []
+    head, notes, replayed = f"Bảng xếp hạng {key}", [], None    # replayed: các lượt nộp, nếu tool phải tự tính điểm
     if own:
         elapsed = server_now(s) - own["real_start"]
-        history = load_history(s, contest)
+        history = replayed = load_history(s, contest)
         rows = replay(data, history, elapsed)
         head += (f" lúc {_clock(min(elapsed, history['duration']))} / {_clock(history['duration'])} của lượt thi ảo: "
                  f"{len(rows) - 1} người thi thật và bạn, điểm của ai cũng tính tới đúng thời điểm này")
-        if contest["format"] == "ioi16" and any(len(sub) < 5 for sub in history["subs"]):
-            notes.append("Contest này cộng điểm từng subtask qua nhiều lần nộp, nhưng VNOI không cho biết điểm subtask của mỗi lần, "
-                         "nên điểm của một số người có thể thấp hơn thật.")
     else:
         # Tài khoản từng bật "Show virtual participation" trên web thì bảng có lẫn các lượt thi ảo
         rows = [p for p in data["participations"] if p["virtual"] == 0]
@@ -251,16 +248,23 @@ def get_ranking(s: requests.Session, contest_id: str = "", users: list[str] | No
             rows = rank(rows)
         if contest.get("ended") and contest.get("replay_url"):
             # Đội thi tại chỗ (ICPC, Olympic) chỉ có trong bản phát lại, và trang web mặc định cũng hiện họ
-            history = load_history(s, contest)
-            onsite = sum(bool(p.get("ghost")) for p in history["participations"])
-            if onsite:
-                rows = replay(data, history, history["duration"])
-                notes.append(f"Gồm cả {onsite} người/đội thi tại chỗ, không chỉ người thi trên VNOI.")
+            try:
+                history = load_history(s, contest)
+            except (requests.RequestException, VnoiError):
+                notes.append("Không tải được bản phát lại của contest: nếu có người/đội thi tại chỗ thì bảng này đang thiếu họ.")
+            else:
+                onsite = sum(bool(p.get("ghost")) for p in history["participations"])
+                if onsite:
+                    replayed, rows = history, replay(data, history, history["duration"])
+                    notes.append(f"Gồm cả {onsite} người/đội thi tại chỗ, không chỉ người thi trên VNOI.")
         head += f" ({'đã kết thúc' if contest.get('ended') else 'ĐANG DIỄN RA'}): {len(rows)} người"
         if any(p["rank"] == "???" for p in rows):
             head = f"Bảng xếp hạng {key} đang bị ban tổ chức ẩn, chỉ thấy điểm của bạn"
         if contest.get("is_frozen"):
             notes.append("Bảng đang đóng băng: các lượt nộp gần cuối giờ chưa được công bố.")
+    if replayed and contest["format"] == "ioi16" and any(len(sub) < 5 for sub in replayed["subs"]):
+        notes.append("Contest này cộng điểm từng subtask qua nhiều lần nộp, nhưng VNOI không cho biết điểm subtask của mỗi lần, "
+                     "nên điểm của một số người có thể thấp hơn thật.")
     if contest.get("run_pretests_only"):
         notes.append("Điểm hiện tại chỉ tính trên pretest, có thể giảm khi chấm đủ test.")
     if not rows:

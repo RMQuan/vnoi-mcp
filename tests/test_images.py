@@ -193,3 +193,28 @@ def test_pictures_next_to_a_pdf_are_numbered_after_its_pages(pictures):
     intro, images = view_images(s, "cup_a")
     assert intro == "Đề bài cup_a có 3 trang PDF và 1 hình (số 4). Dưới đây: trang 1, trang 2, hình 4."
     assert [name for name, *_ in view_images(s, "cup_a", "4,3")[1]] == ["Trang 3", "Hình 4"]
+
+
+@pytest.mark.parametrize("error, reason", [(VnoiError("tải file PDF bị HTTP 404"), "HTTP 404"), (requests.ConnectionError("x"), "không kết nối được"),
+                                           (b"not a pdf", "file PDF bị hỏng")])
+def test_a_broken_pdf_does_not_hide_the_rest(pictures, error, reason):
+    s = pictures({"a.png": PNG}, document=error)
+    text = get_problem(s, "cup_a")
+    assert "Xem hình." in text and "⚠ Không" in text and "Đề có 1 hình" in text
+    intro, images = view_images(s, "cup_a")
+    assert images == [("Hình 1", "png", PNG)] and "Không mở được file PDF của đề" in intro and reason in intro
+    with pytest.raises((VnoiError, requests.ConnectionError)):     # không còn gì khác để xem thì báo lỗi
+        view_images(pictures({}, document=error), "cup_a")
+
+
+def test_pictures_inside_the_page_itself(fake):
+    """<img src="data:..."> chứa cả hình: xem được, nhưng không được đổ hàng trăm nghìn ký tự vào phần chữ"""
+    big = PNG + bytes(100_000)
+    sources = [f"data:image/png;base64,{base64.b64encode(big).decode()}", "data:image/svg+xml," + "%3Csvg" * 20_000, "data:image/png;base64,A"]
+    images = "".join(f'<p><img src="{source}"></p>' for source in sources)
+    s = fake({"/problem/x": '<div class="problem-title"><h2>X</h2></div><div class="content-description">'
+                            f'<div>Xem hình.{images}<a href="{sources[0]}">tải</a></div></div>'})
+    text = get_problem(s, "x")
+    assert len(text) < 1000 and "![](data:image/png;base64,...)" in text and "Đề có 3 hình" in text
+    intro, images = view_images(s, "x")
+    assert images == [("Hình 1", "png", big)] and len(intro) < 1000 and "hình 2: định dạng" in intro and "hình 3: định dạng" in intro

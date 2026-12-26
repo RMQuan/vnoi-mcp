@@ -30,7 +30,7 @@ def get_problem(s: requests.Session, code: str) -> str:
     html = fetch(s, url_for("problem", code))
     statement = parse_problem(html, code)
     soup = BeautifulSoup(html, "html.parser")
-    body = find_body(soup)
+    body, data = find_body(soup), None
     try:
         data = pdf_file(s, body)
         pdf = read_pdf(data, soup, code) if data else None

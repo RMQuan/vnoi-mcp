@@ -7,8 +7,8 @@ from vnoi_mcp.session import VnoiError, plain
 
 # ---- ghép các trang, chọn đúng bài, tách ví dụ
 
-INPUT_HEAD = r"(?:(?:sample|example|standard|ví dụ|test)\s*)?(?:input|stdin|dữ liệu(?: vào)?|[\w*]+\.inp?)(?:\s*#?\d+)?"
-OUTPUT_HEAD = r"(?:(?:sample|example|standard|ví dụ|test)\s*)?(?:output|stdout|kết quả(?: ra)?|[\w*]+\.(?:out|ans))(?:\s*#?\d+)?"
+INPUT_HEAD = r"(?:(?:sample|example|standard|ví dụ|test)\s*)?(?:input|stdin|dữ liệu(?: vào)?|(?:dữ liệu )?đầu vào|[\w*]+\.inp?)(?:\s*#?\d+)?"
+OUTPUT_HEAD = r"(?:(?:sample|example|standard|ví dụ|test)\s*)?(?:output|stdout|kết quả(?: ra)?|dữ liệu ra|(?:dữ liệu )?đầu ra|[\w*]+\.(?:out|ans))(?:\s*#?\d+)?"
 PROBLEM_HEAD = re.compile(r"(?:bài|problem|câu|task)\s+(\d{1,2}|[A-Z])\b(?!\s*[,;)])", re.I)
 
 
@@ -166,10 +166,12 @@ def read_statement(data: bytes, title: str, code: str) -> PdfText:
             wrapped |= _wrapped(row[columns[0]]) or _wrapped(row[columns[1]])
             if all(pair.values()):
                 samples.append(pair)
-            else:
-                unsure = True
+                name = f"Ví dụ {len(samples)}"
+            else:                             # không đánh số, để số của các ví dụ khác khớp với vnoi_get_samples
+                unsure, name = True, "Ví dụ bị thiếu một nửa"
             for kind, text in pair.items():
-                out += ["", f"**Ví dụ {len(samples)}, {kind}:**", "```", text.rstrip("\n"), "```"]
+                if text:
+                    out += ["", f"**{name}, {kind}:**", "```", text.rstrip("\n"), "```"]
     markdown = re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
     if UNREADABLE in markdown:
         where = page_list([n for n in own if n in unreadable] or own)

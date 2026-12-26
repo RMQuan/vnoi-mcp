@@ -152,9 +152,11 @@ def _submit_once(s: requests.Session, problem: str, sol: Solution, state: State)
     entry = state.get(sol)
     if entry.get("id"):
         return entry["id"]
-    sid = None
+    # Tải trang trước khi xem giờ: chưa có request nào thì chưa biết đồng hồ máy này lệch với VNOI bao nhiêu. Ghi giờ sai
+    # thì lần gọi sau không nhận ra bài đã nộp, và nộp trùng.
+    form, sid = submit_form(s, problem), None
     if "started" in entry:
-        language = resolve_language(submit_form(s, problem), sol.language)[1]
+        language = resolve_language(form, sol.language)[1]
         sid = find_lost_submission(s, problem, sol.code, language, entry["started"], state.ids_of_others(sol))
         left = SETTLE - (server_now(s) - entry["started"])
         if sid is None and left > 0:          # VNOI có thể vẫn đang xử lý lần nộp trước

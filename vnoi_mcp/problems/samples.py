@@ -10,9 +10,9 @@ from vnoi_mcp.session import VnoiError, fetch, url_for
 
 
 def _kind(heading: str) -> str | None:
-    if re.search(r"output|kết quả|\.out\b", heading, re.I):
+    if re.search(r"output|kết quả|(?:dữ liệu|đầu) ra\b|\.out\b", heading, re.I):
         return "output"
-    return "input" if re.search(r"input|dữ liệu|\.inp?\b", heading, re.I) else None
+    return "input" if re.search(r"input|dữ liệu|đầu vào|\.inp?\b", heading, re.I) else None
 
 
 def parse_samples(body: Tag) -> tuple[list[dict[str, str]], bool]:

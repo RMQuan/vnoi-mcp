@@ -87,6 +87,13 @@ def test_samples_from_a_table():
     assert "**Ví dụ 1, input:**\n```\n3 7\n1\n```" in got.markdown and got.notes == []
 
 
+def test_half_a_sample_is_shown_but_not_numbered():
+    grid, _ = table(700, [HEAD, [["1"], [""]], [["2"], ["3"]]])
+    got = read([FILLER, grid])
+    assert got.samples == [{"input": "2\n", "output": "3\n"}] and any("không tách được chắc chắn" in note for note in got.notes)
+    assert "**Ví dụ bị thiếu một nửa, input:**\n```\n1\n```\n\n**Ví dụ 1, input:**\n```\n2\n```" in got.markdown
+
+
 def test_samples_with_the_heading_above_the_frame():
     grid, _ = table(700, [[["5"], ["YES"]]])
     got = read([FILLER, text(54, 704, "Sample Input 1"), text(254, 704, "Sample Output 1"), grid])
@@ -95,6 +102,7 @@ def test_samples_with_the_heading_above_the_frame():
 
 @pytest.mark.parametrize("left, right, found", [
     ("Input", "Output", True), ("standard input", "standard output", True), ("stdin", "stdout", True), ("OR.INP", "OR.OUT", True),
+    ("Dữ liệu vào", "Dữ liệu ra", True), ("Đầu vào", "Đầu ra", True),
     ("Dữ liệu vào", "Kết quả ra", True), ("Sample Input #2", "Sample Output #2", True), ("Ví dụ input:", "Ví dụ output:", True),
     ("File dữ liệu vào", "File kết quả", False), ("Output", "Input format", False), ("Inputs", "Outputs", False)])
 def test_sample_headings(left, right, found):
