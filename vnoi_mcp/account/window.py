@@ -6,15 +6,20 @@
 import json
 import os
 import queue
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+from contextlib import suppress
+from pathlib import Path
 from urllib.parse import urlparse
 
 from vnoi_mcp import session
 
+PROFILE_PREFIX = "vnoi-login-"
+LEFTOVER_AGE = 3600                           # một lần đăng nhập kéo dài tối đa 10 phút, nên cũ hơn mức này là không ai dùng nữa
 # Gán fd 3, 4 rồi biến thành trình duyệt. Không dùng sh vì dash (Ubuntu, Debian) không nhận số fd từ 10 trở lên.
 SET_FDS = """
 import os, sys
@@ -27,6 +32,15 @@ os.execv(sys.argv[3], sys.argv[3:])
 
 class Closed(Exception):
     """Trình duyệt đã bị đóng"""
+
+
+def remove_leftovers() -> None:
+    """Xóa hồ sơ tạm còn sót từ lần trước, khi tool bị tắt cưỡng bức lúc cửa sổ đăng nhập đang mở: trong đó có thể có cookie.
+    Chỉ xóa hồ sơ đã cũ, vì một vnoi-mcp khác trên máy có thể đang mở cửa sổ đăng nhập."""
+    for path in Path(tempfile.gettempdir()).glob(f"{PROFILE_PREFIX}*"):
+        with suppress(OSError):
+            if time.time() - path.lstat().st_mtime > LEFTOVER_AGE:
+                shutil.rmtree(path, ignore_errors=True)         # link tượng trưng thì rmtree tự từ chối
 
 
 def _spawn(command: list[str], child_in: int, child_out: int) -> subprocess.Popen:
@@ -56,7 +70,7 @@ class Browser:
     """Trình duyệt chạy với hồ sơ tạm, nhận lệnh DevTools dạng JSON kết thúc bằng byte 0"""
 
     def __init__(self, command: list[str], url: str):
-        self._profile = tempfile.TemporaryDirectory(prefix="vnoi-login-", ignore_cleanup_errors=True)
+        self._profile = tempfile.TemporaryDirectory(prefix=PROFILE_PREFIX, ignore_cleanup_errors=True)
         child_in, self._out = os.pipe()
         self._in, child_out = os.pipe()
         try:

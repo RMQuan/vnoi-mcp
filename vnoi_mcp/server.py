@@ -9,6 +9,7 @@ from mcp.types import ToolAnnotations
 
 from vnoi_mcp import __version__
 from vnoi_mcp.account.login import login, login_by_paste
+from vnoi_mcp.account.window import remove_leftovers
 from vnoi_mcp.contests.listing import list_contests, list_problems
 from vnoi_mcp.contests.participation import join_contest, leave_contest
 from vnoi_mcp.contests.ranking import get_ranking
@@ -371,6 +372,7 @@ def main():
     signin.add_argument("--paste", action="store_true", help="dán cookie sessionid ngay trong terminal")
     commands.add_parser("logout", help="xóa phiên đăng nhập đã lưu trên máy này")
     args = parser.parse_args()
+    remove_leftovers()
     if args.command is None:
         mcp.run()
     elif args.command == "logout":

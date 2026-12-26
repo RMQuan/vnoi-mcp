@@ -1,5 +1,8 @@
 import asyncio
+import os
 import sys
+import tempfile
+import time
 
 from vnoi_mcp import server
 from vnoi_mcp.session import save_session
@@ -15,8 +18,15 @@ def test_server_exposes_tools_and_prompts():
     assert {p.name for p in asyncio.run(server.mcp.list_prompts())} == {"giai_bai", "kiem_tra_de"}
 
 
-def test_command_line(monkeypatch, capsys):
+def test_command_line(monkeypatch, capsys, tmp_path):
     save_session("x")
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    old, in_use, other = (tmp_path / name for name in ("vnoi-login-old", "vnoi-login-new", "other-tool"))
+    for folder in (old, in_use, other):
+        folder.mkdir()
+        (folder / "Cookies").write_text("x")
+    for folder in (old, other):
+        os.utime(folder, (time.time() - 7200,) * 2)
     monkeypatch.setattr(sys, "argv", ["vnoi-mcp", "logout"])
     server.main()
     assert "Đã xóa" in capsys.readouterr().out
@@ -24,4 +34,5 @@ def test_command_line(monkeypatch, capsys):
     monkeypatch.setattr(server.mcp, "run", lambda: ran.append(True))
     monkeypatch.setattr(sys, "argv", ["vnoi-mcp"])
     server.main()
+    assert not old.exists() and in_use.exists() and other.exists()       # chỉ dọn hồ sơ đăng nhập bị sót từ lần trước
     assert ran and capsys.readouterr().out == ""      # stdout là kênh MCP, không được in gì thêm

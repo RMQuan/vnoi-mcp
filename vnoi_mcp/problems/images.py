@@ -1,8 +1,10 @@
 """Những gì phải nhìn mới hiểu trong đề: trang PDF và hình vẽ"""
+import base64
 
 import requests
 from bs4 import BeautifulSoup
 
+from vnoi_mcp.markdown import short_link
 from vnoi_mcp.pdf.layout import open_pdf
 from vnoi_mcp.pdf.render import MAX_TOTAL, MAX_VIEW_PAGES, draw_pages, parse_pages
 from vnoi_mcp.pdf.statement import page_list
@@ -12,13 +14,26 @@ from vnoi_mcp.session import VnoiError, fetch, url_for
 
 def _picture(s: requests.Session, url: str) -> tuple[str, bytes]:
     """(định dạng, nội dung) của một hình. Nhìn vào những byte đầu tiên, vì đuôi file có thể ghi sai."""
-    data = download(s, url, "hình", MAX_TOTAL)
+    if url[:5].lower() == "data:":            # hình nằm ngay trong trang, không phải tải
+        head, _, body = url.partition(",")
+        try:
+            data = base64.b64decode(body) if head.endswith(";base64") else b""
+        except ValueError:
+            data = b""
+        if len(data) > MAX_TOTAL:
+            raise VnoiError(f"hình lớn hơn {MAX_TOTAL / 1_000_000:g}MB")
+    else:
+        data = download(s, url, "hình", MAX_TOTAL)
     for kind, start in (("png", b"\x89PNG"), ("jpeg", b"\xff\xd8\xff"), ("gif", b"GIF8")):
         if data.startswith(start):
             return kind, data
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "webp", data
     raise VnoiError("định dạng hình này không gửi được")
+
+
+def _reason(e: Exception) -> str:
+    return str(e) if isinstance(e, VnoiError) else "không kết nối được"
 
 
 def view_images(s: requests.Session, code: str, pages: str = "") -> tuple[str, list[tuple[str, str, bytes]]]:
@@ -29,10 +44,17 @@ def view_images(s: requests.Session, code: str, pages: str = "") -> tuple[str, l
     body = find_body(soup)
     if body is None:
         raise VnoiError(f"Không đọc được đề bài {code} (sai mã hoặc không có quyền xem?)")
-    pictures, data, total = picture_links(body), pdf_file(s, body), 0
-    if data:
-        with open_pdf(data) as doc:
-            total = len(doc)
+    pictures, data, total, failed = picture_links(body), None, 0, []
+    try:
+        data = pdf_file(s, body)
+        if data:
+            with open_pdf(data) as doc:
+                total = len(doc)
+    except (VnoiError, requests.RequestException) as e:
+        if not pictures:
+            raise
+        data = None                           # vẫn còn các hình ngoài PDF để xem
+        failed.append(f"\n⚠ Không mở được file PDF của đề: {_reason(e)}. Số thứ tự ở đây chỉ tính các hình ngoài PDF.")
     last = total + len(pictures)
     if not last:
         raise VnoiError(f"Đề bài {code} không có hình nào, hãy đọc bằng vnoi_get_problem")
@@ -47,7 +69,7 @@ def view_images(s: requests.Session, code: str, pages: str = "") -> tuple[str, l
 
     drawn = draw_pages(data, [n for n in wanted if n <= total]) if data else []
     images = [(f"Trang {n}", "png", png) for n, png in drawn]
-    done, failed, size = [n for n, _ in drawn], [], sum(len(png) for _, png in drawn)
+    done, size = [n for n, _ in drawn], sum(len(png) for _, png in drawn)
     for n in wanted[len(done):]:
         if n <= total or len(images) == MAX_VIEW_PAGES:
             break
@@ -55,8 +77,7 @@ def view_images(s: requests.Session, code: str, pages: str = "") -> tuple[str, l
         try:
             kind, picture = _picture(s, url)
         except (VnoiError, requests.RequestException) as e:
-            reason = e if isinstance(e, VnoiError) else "không kết nối được"
-            failed.append(f"\n⚠ Không gửi được hình {n}: {reason}. Link: {url}")
+            failed.append(f"\n⚠ Không gửi được hình {n}: {_reason(e)}. Link: {short_link(url)}")
         else:
             size += len(picture)
             if images and size > MAX_TOTAL:

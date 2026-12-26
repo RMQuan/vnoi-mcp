@@ -107,6 +107,24 @@ def test_interrupted_before_the_id_was_saved(judge, monkeypatch):
     assert judge.sent == []                   # tìm lại bài cũ, không nộp lại
 
 
+def test_the_start_time_follows_vnois_clock(judge, monkeypatch):
+    """Đồng hồ máy nhanh 5 phút: ghi theo giờ máy thì lần gọi sau tưởng bài đã nộp là bài cũ, và nộp trùng"""
+    get = judge.session.get
+
+    def first_reply_tells_the_time(*args, **kwargs):
+        judge.session.clock_skew = -300.0
+        return get(*args, **kwargs)
+
+    def killed(*args):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(judge.session, "get", first_reply_tells_the_time)
+    monkeypatch.setattr(verify, "submit_problem", killed)
+    with pytest.raises(KeyboardInterrupt):
+        judge.run()
+    started = json.loads(judge.state.read_text())["solutions"]["std.cpp"]["started"]
+    assert abs(started - (time.time() - 300)) < 30
+
+
 def test_refusal_stops_the_whole_run(judge, monkeypatch):
     def refuse(*args):
         raise VnoiError("ĐÃ CHẶN")

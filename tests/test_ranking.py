@@ -3,6 +3,7 @@ bằng những contest nhỏ tính tay được."""
 import json
 
 import pytest
+import requests
 
 from vnoi_mcp import server
 from vnoi_mcp.contests import ranking
@@ -147,6 +148,21 @@ def test_onsite_teams_are_included(site):
     text = get_ranking(s, "c")
     assert "Gồm cả 1 người/đội thi tại chỗ" in text
     assert "1. team_084 (CCXX) | 100 điểm | 10 phút | A: 100 (0:10:43) | B: 0 (sai 1 lần)" in text
+
+
+def test_missing_replay_only_costs_the_onsite_teams(site):
+    s = site(page([row(1, "an", 55)], replay_url="/contest/c/replay/0/"))
+    for failure in ((404, "<h1>Not found</h1>"), requests.ConnectionError("x")):
+        s.routes["/contest/c/replay/0/"] = failure
+        text = get_ranking(s, "c")
+        assert "1. an | 55 điểm" in text and "Không tải được bản phát lại" in text
+
+
+@pytest.mark.parametrize("subtasks, warned", [([], True), ([{"1": 60}], False)])
+def test_onsite_scores_without_subtasks_are_flagged(site, subtasks, warned):
+    s = site(page([], rule="ioi16", replay_url="/contest/c/replay/0/"),
+             history([[8, 1, 60, 10, *subtasks]], person(8, "team", ghost=True)))
+    assert ("có thể thấp hơn thật" in get_ranking(s, "c")) == warned
 
 
 def test_official_ranking_is_kept_when_nobody_was_onsite(site):
